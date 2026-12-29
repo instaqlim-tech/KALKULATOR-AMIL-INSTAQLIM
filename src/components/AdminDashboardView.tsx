@@ -1,0 +1,1093 @@
+import {
+  Download,
+  ExternalLink,
+  FileSpreadsheet,
+  Pencil,
+  RefreshCw,
+  Search,
+  Trash2,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import { useMemo, useState } from 'react';
+import {
+  OFFICERS,
+  PAYMENT_LOCATIONS,
+  RECEIPT_STATUSES,
+  ZAKAT_TYPES,
+} from '../constants';
+import type {
+  CommissionRecord,
+  PayerReceiptRecord,
+  ReceiptStatus,
+  SpreadsheetConfig,
+} from '../types';
+import { formatDisplayDateTime, formatRM } from '../utils/formatters';
+import {
+  exportCommissionLedgerPDF,
+  exportPayersLedgerPDF,
+} from '../utils/pdfGenerator';
+
+interface AdminDashboardViewProps {
+  config: SpreadsheetConfig;
+  commissions: CommissionRecord[];
+  payers: PayerReceiptRecord[];
+  isLoading: boolean;
+  onRefresh: () => void;
+  onRequestUpdateCommission: (updated: CommissionRecord) => void;
+  onRequestDeleteCommission: (record: CommissionRecord) => void;
+  onRequestUpdatePayer: (updated: PayerReceiptRecord) => void;
+  onRequestDeletePayer: (record: PayerReceiptRecord) => void;
+  onOpenNewPayerModal: () => void;
+}
+
+export function AdminDashboardView({
+  config,
+  commissions,
+  payers,
+  isLoading,
+  onRefresh,
+  onRequestUpdateCommission,
+  onRequestDeleteCommission,
+  onRequestUpdatePayer,
+  onRequestDeletePayer,
+  onOpenNewPayerModal,
+}: AdminDashboardViewProps) {
+  const [activeTab, setActiveTab] = useState<'commission' | 'payer'>('commission');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [officerFilter, setOfficerFilter] = useState('ALL');
+  const [secondaryFilter, setSecondaryFilter] = useState('ALL');
+
+  const [editingCommission, setEditingCommission] =
+    useState<CommissionRecord | null>(null);
+  const [editingPayer, setEditingPayer] = useState<PayerReceiptRecord | null>(
+    null
+  );
+
+  const filteredCommissions = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return commissions
+      .filter((r) => {
+        if (officerFilter !== 'ALL' && r.picName !== officerFilter) return false;
+        if (secondaryFilter !== 'ALL' && r.location !== secondaryFilter)
+          return false;
+        if (q) {
+          const hay =
+            `${r.picName} ${r.category} ${r.location} ${r.notes} ${r.timestamp}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => b.rowIndex - a.rowIndex);
+  }, [commissions, searchQuery, officerFilter, secondaryFilter]);
+
+  const filteredPayers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return payers
+      .filter((r) => {
+        if (officerFilter !== 'ALL' && r.pegawai !== officerFilter) return false;
+        if (secondaryFilter !== 'ALL' && r.status !== secondaryFilter)
+          return false;
+        if (q) {
+          const hay =
+            `${r.receiptNo} ${r.nama} ${r.noKp} ${r.noHp} ${r.jenisZakat} ${r.pegawai} ${r.alamat}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => b.rowIndex - a.rowIndex);
+  }, [payers, searchQuery, officerFilter, secondaryFilter]);
+
+  const filterSummaryText = useMemo(() => {
+    const parts: string[] = [];
+    if (officerFilter !== 'ALL') parts.push(`Pegawai: ${officerFilter}`);
+    if (secondaryFilter !== 'ALL') parts.push(`Tapisan: ${secondaryFilter}`);
+    if (searchQuery.trim()) parts.push(`Carian: "${searchQuery.trim()}"`);
+    return parts.length > 0 ? parts.join(', ') : 'Semua Rekod';
+  }, [officerFilter, secondaryFilter, searchQuery]);
+
+  const exportCsv = () => {
+    let rows: string[][] = [];
+    let filename = '';
+    if (activeTab === 'commission') {
+      rows = [
+        [
+          'Baris',
+          'Tarikh',
+          'Pegawai',
+          'Kategori',
+          'Lokasi',
+          'Kutipan (RM)',
+          'Komisyen Asas (RM)',
+          'Bil Resit',
+          'Upah Resit (RM)',
+          'Jumlah Komisyen (RM)',
+          'Catatan',
+        ],
+        ...filteredCommissions.map((r) => [
+          String(r.rowIndex),
+          r.timestamp,
+          r.picName,
+          r.category,
+          r.location,
+          r.amount.toFixed(2),
+          r.baseCommission.toFixed(2),
+          String(r.receiptCount),
+          r.receiptFee.toFixed(2),
+          r.totalCommission.toFixed(2),
+          r.notes,
+        ]),
+      ];
+      filename = `Rekod_Komisyen_Amil_${new Date().toISOString().slice(0, 10)}.csv`;
+    } else {
+      rows = [
+        [
+          'Baris',
+          'No Resit',
+          'Tarikh',
+          'Nama Penuh',
+          'No KP',
+          'No HP',
+          'Alamat',
+          'Emel',
+          'Jenis Zakat',
+          'Pegawai',
+          'Jumlah Bayaran (RM)',
+          'Status',
+          'Catatan Pengesahan',
+        ],
+        ...filteredPayers.map((r) => [
+          String(r.rowIndex),
+          r.receiptNo,
+          r.timestamp,
+          r.nama,
+          r.noKp,
+          r.noHp,
+          r.alamat,
+          r.email,
+          r.jenisZakat,
+          r.pegawai,
+          r.jumlahBayaran.toFixed(2),
+          r.status,
+          r.catatanPengesahan,
+        ]),
+      ];
+      filename = `Data_Pembayar_Zakat_${new Date().toISOString().slice(0, 10)}.csv`;
+    }
+
+    const csvContent = rows
+      .map((row) =>
+        row
+          .map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`)
+          .join(',')
+      )
+      .join('\n');
+
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleSaveCommissionEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCommission) return;
+    const ratePerReceipt = editingCommission.isAdditionalData ? 1.5 : 0.5;
+    const receiptFee =
+      editingCommission.receiptCount > 0
+        ? editingCommission.receiptCount * ratePerReceipt
+        : editingCommission.receiptFee;
+    const updated: CommissionRecord = {
+      ...editingCommission,
+      receiptFee,
+      totalCommission: editingCommission.baseCommission + receiptFee,
+    };
+    setEditingCommission(null);
+    onRequestUpdateCommission(updated);
+  };
+
+  const handleSavePayerEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingPayer) return;
+    const updated = { ...editingPayer };
+    setEditingPayer(null);
+    onRequestUpdatePayer(updated);
+  };
+
+  const sheetUrl = `https://docs.google.com/spreadsheets/d/${config.spreadsheetId}/edit`;
+
+  const commissionTotals = useMemo(
+    () =>
+      filteredCommissions.reduce(
+        (acc, r) => ({
+          kutipan: acc.kutipan + r.amount,
+          komisyen: acc.komisyen + r.totalCommission,
+        }),
+        { kutipan: 0, komisyen: 0 }
+      ),
+    [filteredCommissions]
+  );
+
+  const payerTotalAmount = useMemo(
+    () => filteredPayers.reduce((acc, r) => acc + r.jumlahBayaran, 0),
+    [filteredPayers]
+  );
+
+  return (
+    <div className="space-y-5">
+      {/* Header Bar & Tab Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-1 rounded-lg bg-slate-200/70 p-1">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('commission');
+              setSecondaryFilter('ALL');
+            }}
+            className={`rounded-md px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              activeTab === 'commission'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Komisyen Amil ({commissions.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('payer');
+              setSecondaryFilter('ALL');
+            }}
+            className={`rounded-md px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              activeTab === 'payer'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Data Pembayar ({payers.length})
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={sheetUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
+            Buka Google Sheet
+            <ExternalLink className="h-3 w-3 text-slate-400" />
+          </a>
+
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={isLoading}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`}
+            />
+            Segerak
+          </button>
+
+          <button
+            type="button"
+            onClick={exportCsv}
+            disabled={
+              activeTab === 'commission'
+                ? filteredCommissions.length === 0
+                : filteredPayers.length === 0
+            }
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
+          >
+            <Download className="h-3.5 w-3.5" />
+            CSV
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (activeTab === 'commission') {
+                exportCommissionLedgerPDF(filteredCommissions, filterSummaryText);
+              } else {
+                exportPayersLedgerPDF(filteredPayers, filterSummaryText);
+              }
+            }}
+            disabled={
+              activeTab === 'commission'
+                ? filteredCommissions.length === 0
+                : filteredPayers.length === 0
+            }
+            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Eksport PDF
+          </button>
+        </div>
+      </div>
+
+      {/* Filters & Summary Strip */}
+      <div className="rounded-xl border border-slate-200 bg-white p-4">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+          <div className="relative md:col-span-5">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={
+                activeTab === 'commission'
+                  ? 'Cari pegawai, kategori, lokasi atau catatan...'
+                  : 'Cari no. resit, nama pembayar, No. KP atau telefon...'
+              }
+              className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-700 focus:outline-none"
+            />
+          </div>
+
+          <div className="md:col-span-3">
+            <select
+              value={officerFilter}
+              onChange={(e) => setOfficerFilter(e.target.value)}
+              aria-label="Tapis mengikut Pegawai"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+            >
+              <option value="ALL">Semua Pegawai / Amil</option>
+              {OFFICERS.map((o) => (
+                <option key={o} value={o}>
+                  {o}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="md:col-span-3">
+            {activeTab === 'commission' ? (
+              <select
+                value={secondaryFilter}
+                onChange={(e) => setSecondaryFilter(e.target.value)}
+                aria-label="Tapis mengikut Lokasi"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+              >
+                <option value="ALL">Semua Lokasi</option>
+                {PAYMENT_LOCATIONS.map((l) => (
+                  <option key={l.value} value={l.value}>
+                    {l.label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <select
+                value={secondaryFilter}
+                onChange={(e) => setSecondaryFilter(e.target.value)}
+                aria-label="Tapis mengikut Status Resit"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+              >
+                <option value="ALL">Semua Status Resit</option>
+                {RECEIPT_STATUSES.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <div className="flex items-center justify-end md:col-span-1">
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setOfficerFilter('ALL');
+                setSecondaryFilter('ALL');
+              }}
+              className="text-xs font-medium text-slate-500 transition-colors hover:text-slate-900 whitespace-nowrap"
+            >
+              Set Semula
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs text-slate-600">
+          <div className="flex flex-wrap items-center gap-2">
+            <span>
+              Tab aktif:{' '}
+              <strong className="font-mono text-slate-900">
+                {activeTab === 'commission'
+                  ? config.commissionTabName
+                  : config.payerTabName}
+              </strong>
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="tabular-nums">
+              {activeTab === 'commission'
+                ? `${filteredCommissions.length} rekod dipaparkan`
+                : `${filteredPayers.length} pembayar dipaparkan`}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-4 font-mono tabular-nums">
+            {activeTab === 'commission' ? (
+              <>
+                <span>
+                  Kutipan:{' '}
+                  <strong className="text-slate-900">
+                    {formatRM(commissionTotals.kutipan)}
+                  </strong>
+                </span>
+                <span>
+                  Komisyen:{' '}
+                  <strong className="text-emerald-700">
+                    {formatRM(commissionTotals.komisyen)}
+                  </strong>
+                </span>
+              </>
+            ) : (
+              <span>
+                Jumlah Sumbangan:{' '}
+                <strong className="text-emerald-700">
+                  {formatRM(payerTotalAmount)}
+                </strong>
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Main Data Grid */}
+      <div className="rounded-xl border border-slate-200 bg-white">
+        {isLoading &&
+        ((activeTab === 'commission' && commissions.length === 0) ||
+          (activeTab === 'payer' && payers.length === 0)) ? (
+          <div className="space-y-3 p-6">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <div
+                key={n}
+                className="h-10 w-full animate-pulse rounded bg-slate-100"
+              />
+            ))}
+          </div>
+        ) : activeTab === 'commission' ? (
+          filteredCommissions.length === 0 ? (
+            <div className="px-6 py-14 text-center">
+              <p className="text-sm font-medium text-slate-700">
+                Tiada rekod komisyen yang sepadan ditemui.
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Tambah rekod baharu melalui Kalkulator Amil atau ubah tapisan
+                carian anda.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                    <th className="px-4 py-3">Baris</th>
+                    <th className="px-4 py-3">Tarikh</th>
+                    <th className="px-4 py-3">Pegawai / Amil</th>
+                    <th className="px-4 py-3">Kategori</th>
+                    <th className="px-4 py-3">Lokasi</th>
+                    <th className="px-4 py-3 text-right">Kutipan</th>
+                    <th className="px-4 py-3 text-right">Resit</th>
+                    <th className="px-4 py-3 text-right">Komisyen</th>
+                    <th className="px-4 py-3 text-right">Tindakan</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredCommissions.map((r) => (
+                    <tr
+                      key={r.rowIndex}
+                      className="transition-colors hover:bg-slate-50/70"
+                    >
+                      <td className="px-4 py-3 font-mono text-xs text-slate-400 tabular-nums">
+                        #{r.rowIndex}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-600 whitespace-nowrap tabular-nums">
+                        {formatDisplayDateTime(r.timestamp)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-medium text-slate-900">
+                          {r.picName || '-'}
+                        </div>
+                        {r.notes && (
+                          <div className="max-w-xs truncate text-xs text-slate-500">
+                            {r.notes}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-700">
+                        {r.category || '-'}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-600 whitespace-nowrap">
+                        {r.location || '-'}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-xs font-medium text-slate-900 tabular-nums whitespace-nowrap">
+                        {formatRM(r.amount)}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                        {r.receiptCount > 0
+                          ? `${r.receiptCount} (${formatRM(r.receiptFee)})`
+                          : '-'}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-emerald-700 tabular-nums whitespace-nowrap">
+                        {formatRM(r.totalCommission)}
+                      </td>
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setEditingCommission({ ...r })}
+                            title="Kemaskini baris ini di Google Sheets"
+                            className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onRequestDeleteCommission(r)}
+                            title="Padam baris ini di Google Sheets"
+                            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        ) : filteredPayers.length === 0 ? (
+          <div className="px-6 py-14 text-center">
+            <p className="text-sm font-medium text-slate-700">
+              Tiada data pembayar ditemui dalam tab Google Sheets ini.
+            </p>
+            <button
+              type="button"
+              onClick={onOpenNewPayerModal}
+              className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              Tambah Data Pembayar Pertama
+            </button>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                  <th className="px-4 py-3">No. Resit</th>
+                  <th className="px-4 py-3">Pembayar</th>
+                  <th className="px-4 py-3">Jenis Zakat</th>
+                  <th className="px-4 py-3">Pegawai</th>
+                  <th className="px-4 py-3 text-right">Jumlah</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Tindakan</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredPayers.map((r) => (
+                  <tr
+                    key={r.rowIndex}
+                    className="transition-colors hover:bg-slate-50/70"
+                  >
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <div className="font-mono text-xs font-semibold text-slate-900">
+                        {r.receiptNo}
+                      </div>
+                      <div className="text-[11px] text-slate-500 tabular-nums">
+                        Baris #{r.rowIndex} · {formatDisplayDateTime(r.timestamp)}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="font-medium text-slate-900">
+                        {r.nama || '-'}
+                      </div>
+                      <div className="text-xs text-slate-500 font-mono">
+                        {r.noKp || '-'} · {r.noHp || '-'}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-700 whitespace-nowrap">
+                      {r.jenisZakat || '-'}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-600 whitespace-nowrap">
+                      {r.pegawai || '-'}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                      {formatRM(r.jumlahBayaran)}
+                    </td>
+                    <td className="px-4 py-3 text-xs font-medium whitespace-nowrap">
+                      <span
+                        className={
+                          r.status === 'Disahkan'
+                            ? 'text-emerald-700'
+                            : r.status === 'Dibatalkan'
+                            ? 'text-red-600'
+                            : 'text-amber-700'
+                        }
+                      >
+                        {r.status}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setEditingPayer({ ...r })}
+                          title="Kemaskini data pembayar di Google Sheets"
+                          className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onRequestDeletePayer(r)}
+                          title="Padam baris pembayar di Google Sheets"
+                          className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Edit Commission Row Modal */}
+      {editingCommission && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white p-6 shadow-xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-4">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Kemaskini Rekod Komisyen (Baris #{editingCommission.rowIndex})
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Perubahan akan ditulis terus ke tab {config.commissionTabName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingCommission(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveCommissionEdit} className="mt-4 space-y-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Pegawai / Amil
+                  </label>
+                  <select
+                    value={editingCommission.picName}
+                    onChange={(e) =>
+                      setEditingCommission({
+                        ...editingCommission,
+                        picName: e.target.value,
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  >
+                    {!OFFICERS.includes(
+                      editingCommission.picName as (typeof OFFICERS)[number]
+                    ) && (
+                      <option value={editingCommission.picName}>
+                        {editingCommission.picName}
+                      </option>
+                    )}
+                    {OFFICERS.map((o) => (
+                      <option key={o} value={o}>
+                        {o}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Lokasi Pembayaran
+                  </label>
+                  <select
+                    value={editingCommission.location}
+                    onChange={(e) =>
+                      setEditingCommission({
+                        ...editingCommission,
+                        location: e.target.value,
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  >
+                    {PAYMENT_LOCATIONS.map((l) => (
+                      <option key={l.value} value={l.value}>
+                        {l.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Label Kategori / Kadar
+                </label>
+                <input
+                  type="text"
+                  value={editingCommission.category}
+                  onChange={(e) =>
+                    setEditingCommission({
+                      ...editingCommission,
+                      category: e.target.value,
+                    })
+                  }
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Jumlah Kutipan (RM)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={editingCommission.amount}
+                    onChange={(e) =>
+                      setEditingCommission({
+                        ...editingCommission,
+                        amount: parseFloat(e.target.value) || 0,
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Komisyen Asas (RM)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={editingCommission.baseCommission}
+                    onChange={(e) =>
+                      setEditingCommission({
+                        ...editingCommission,
+                        baseCommission: parseFloat(e.target.value) || 0,
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Bilangan Resit
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editingCommission.receiptCount}
+                    onChange={(e) =>
+                      setEditingCommission({
+                        ...editingCommission,
+                        receiptCount: Math.max(
+                          0,
+                          parseInt(e.target.value, 10) || 0
+                        ),
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900"
+                  />
+                </div>
+
+                <div className="flex items-end pb-2">
+                  <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={editingCommission.isAdditionalData}
+                      onChange={(e) =>
+                        setEditingCommission({
+                          ...editingCommission,
+                          isAdditionalData: e.target.checked,
+                        })
+                      }
+                      className="h-4 w-4 accent-emerald-700"
+                    />
+                    Data Tambahan (+RM 1.00 / resit)
+                  </label>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Catatan
+                </label>
+                <input
+                  type="text"
+                  value={editingCommission.notes}
+                  onChange={(e) =>
+                    setEditingCommission({
+                      ...editingCommission,
+                      notes: e.target.value,
+                    })
+                  }
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 border-t border-slate-200 pt-4">
+                <button
+                  type="button"
+                  onClick={() => setEditingCommission(null)}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+                >
+                  Teruskan ke Pengesahan
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Payer Row Modal */}
+      {editingPayer && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white p-6 shadow-xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-4">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Kemaskini Data Pembayar ({editingPayer.receiptNo})
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Baris #{editingPayer.rowIndex} pada tab {config.payerTabName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingPayer(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSavePayerEdit} className="mt-4 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Nama Penuh
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editingPayer.nama}
+                  onChange={(e) =>
+                    setEditingPayer({ ...editingPayer, nama: e.target.value })
+                  }
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    No. KP
+                  </label>
+                  <input
+                    type="text"
+                    value={editingPayer.noKp}
+                    onChange={(e) =>
+                      setEditingPayer({ ...editingPayer, noKp: e.target.value })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    No. Telefon
+                  </label>
+                  <input
+                    type="text"
+                    value={editingPayer.noHp}
+                    onChange={(e) =>
+                      setEditingPayer({ ...editingPayer, noHp: e.target.value })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Alamat
+                </label>
+                <textarea
+                  rows={2}
+                  value={editingPayer.alamat}
+                  onChange={(e) =>
+                    setEditingPayer({ ...editingPayer, alamat: e.target.value })
+                  }
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Jenis Zakat
+                  </label>
+                  <select
+                    value={editingPayer.jenisZakat}
+                    onChange={(e) =>
+                      setEditingPayer({
+                        ...editingPayer,
+                        jenisZakat: e.target.value,
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  >
+                    {ZAKAT_TYPES.map((z) => (
+                      <option key={z.value} value={z.value}>
+                        {z.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Jumlah Bayaran (RM)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={editingPayer.jumlahBayaran}
+                    onChange={(e) =>
+                      setEditingPayer({
+                        ...editingPayer,
+                        jumlahBayaran: parseFloat(e.target.value) || 0,
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Pegawai Bertugas
+                  </label>
+                  <select
+                    value={editingPayer.pegawai}
+                    onChange={(e) =>
+                      setEditingPayer({
+                        ...editingPayer,
+                        pegawai: e.target.value,
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  >
+                    {OFFICERS.map((o) => (
+                      <option key={o} value={o}>
+                        {o}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Status Resit
+                  </label>
+                  <select
+                    value={editingPayer.status}
+                    onChange={(e) =>
+                      setEditingPayer({
+                        ...editingPayer,
+                        status: e.target.value as ReceiptStatus,
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  >
+                    {RECEIPT_STATUSES.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Catatan Pengesahan
+                </label>
+                <input
+                  type="text"
+                  value={editingPayer.catatanPengesahan}
+                  onChange={(e) =>
+                    setEditingPayer({
+                      ...editingPayer,
+                      catatanPengesahan: e.target.value,
+                    })
+                  }
+                  placeholder="Cth: Resit rasmi LZS telah dikeluarkan"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 border-t border-slate-200 pt-4">
+                <button
+                  type="button"
+                  onClick={() => setEditingPayer(null)}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+                >
+                  Teruskan ke Pengesahan
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

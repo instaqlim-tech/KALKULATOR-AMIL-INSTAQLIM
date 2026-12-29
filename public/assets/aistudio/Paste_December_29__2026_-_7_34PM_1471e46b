@@ -1,0 +1,1200 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Kalkulator Rekod Amil + Google Sheet</title>
+
+<!-- LIBRARY JANA PDF -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <!-- LIBRARY OCR -->
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+
+<style>
+        :root {
+            --primary-color: #047857;
+            --secondary-color: #065f46;
+            --accent-color: #d1fae5;
+            --portal-color: #4f46e5;
+            --payer-btn-color: #2563eb;
+            --scan-btn-color: #db2777; /* Warna untuk butang imbas */
+            --text-color: #1f2937;
+            --border-color: #e5e7eb;
+            --bg-color: #f3f4f6;
+        }
+        * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; -webkit-tap-highlight-color: transparent; }
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 15px;
+            line-height: 1.5;
+            -webkit-font-smoothing: antialiased;
+        }
+        .container { max-width: 1200px; margin: 0 auto; }
+
+/* Header */
+        header {
+            text-align: center;
+            margin-bottom: 20px;
+            background: white;
+            padding: 20px 15px;
+            border-radius: 16px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+        header h1 { margin: 0 0 5px 0; color: var(--primary-color); font-size: 1.4rem; }
+        header p { margin: 0 0 15px 0; color: #6b7280; font-size: 0.9rem; }
+
+/* Buttons General */
+        .btn-portal, .btn {
+            display: inline-flex; align-items: center; justify-content: center;
+            text-decoration: none; font-weight: 600; border: none; cursor: pointer;
+            transition: transform 0.1s, background-color 0.2s;
+        }
+        .btn-portal {
+            background-color: var(--portal-color); color: white;
+            padding: 12px 20px; border-radius: 10px; font-size: 1rem;
+            width: 100%; box-shadow: 0 4px 6px rgba(79, 70, 229, 0.2);
+        }
+        .btn-portal:active { transform: scale(0.98); }
+
+/* Layout */
+        .dashboard-grid { display: grid; grid-template-columns: 1fr 2fr; gap: 20px; }
+
+@media (max-width: 900px) {
+            .dashboard-grid { grid-template-columns: 1fr; }
+            body { padding: 10px; }
+        }
+
+/* Cards */
+        .card {
+            background: white;
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+            margin-bottom: 20px;
+        }
+        .card h2 {
+            margin-top: 0; font-size: 1.1rem; color: var(--secondary-color);
+            border-bottom: 2px solid var(--accent-color); padding-bottom: 10px; margin-bottom: 15px;
+        }
+
+/* Form */
+        .form-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 8px; font-weight: 600; font-size: 0.95rem; color: #374151; }
+
+input[type="text"], input[type="number"], input[type="email"], input[type="tel"], select, textarea {
+            width: 100%; padding: 14px; border: 1px solid var(--border-color);
+            border-radius: 10px; font-size: 16px; /* Prevent zoom on iOS */
+            background-color: #fff; transition: border-color 0.2s;
+            -webkit-appearance: none; appearance: none;
+        }
+        input:focus, select:focus, textarea:focus {
+            outline: none; border-color: var(--primary-color); box-shadow: 0 0 0 3px rgba(4, 120, 87, 0.1);
+        }
+        .helper-text { font-size: 0.8rem; color: #6b7280; margin-top: 5px; }
+
+/* Checkbox */
+        .checkbox-group {
+            background-color: #f9fafb; padding: 12px 15px; border-radius: 10px;
+            border: 1px solid var(--border-color); display: flex; align-items: center; gap: 10px;
+        }
+        .checkbox-group input[type="checkbox"] { width: 22px; height: 22px; margin: 0; accent-color: var(--primary-color); }
+        #receipt-section { display: none; margin-top: 15px; animation: fadeIn 0.3s; }
+        #custom-percent-group { display: none; background-color: #f0fdf4; padding: 15px; border-radius: 10px; margin-top: 10px; }
+
+/* Buttons Group */
+        .btn-group { margin-top: 25px; display: flex; flex-direction: column; gap: 15px; }
+        .btn {
+            background-color: var(--primary-color); color: white;
+            padding: 16px 20px; border-radius: 10px; font-size: 1rem; width: 100%;
+            box-shadow: 0 4px 6px rgba(4, 120, 87, 0.2);
+        }
+        .btn:active { background-color: var(--secondary-color); transform: scale(0.98); }
+        .btn:disabled { background-color: #d1d5db; transform: none; box-shadow: none; }
+
+.btn-delete { background-color: #fee2e2; color: #b91c1c; width: auto; padding: 8px 12px; font-size: 0.85rem; border-radius: 6px; box-shadow: none; }
+        .btn-payer { background-color: var(--payer-btn-color); box-shadow: 0 4px 6px rgba(37, 99, 235, 0.2); }
+        .btn-receipt { background-color: #db2777; box-shadow: 0 4px 6px rgba(219, 40, 119, 0.2); }
+        .btn-scan { background-color: var(--scan-btn-color); box-shadow: 0 4px 6px rgba(219, 39, 119, 0.2); margin-bottom: 20px; }
+
+/* Summary Cards */
+        .summary-container { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 20px; }
+        .summary-card {
+            background: white; border-left: 5px solid var(--primary-color);
+            color: var(--text-color); padding: 15px; border-radius: 12px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+        .summary-card.secondary { border-left-color: var(--secondary-color); }
+        .summary-card h3 { margin: 0; font-size: 0.85rem; opacity: 0.8; font-weight: 600; }
+        .summary-card .value { font-size: 1.3rem; font-weight: bold; margin-top: 5px; color: var(--primary-color); }
+
+/* TABLE STYLES */
+        .table-responsive { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.9rem; min-width: 600px; }
+        th, td { padding: 12px 10px; text-align: left; border-bottom: 1px solid var(--border-color); }
+        th { background-color: #f9fafb; color: var(--secondary-color); font-weight: 600; white-space: nowrap; }
+        .amount-col { text-align: right; font-family: 'Courier New', Courier, monospace; font-weight: 600; }
+
+/* Mobile Card View */
+        @media (max-width: 600px) {
+            thead { display: none; }
+            table, tbody, tr, td { display: block; width: 100%; min-width: 0; }
+            tr { 
+                margin-bottom: 15px; 
+                border: 1px solid var(--border-color); 
+                border-radius: 12px; 
+                padding: 15px; 
+                background: white;
+                box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+            }
+            tr:hover { background: white; }
+            td { 
+                padding: 8px 5px; 
+                border-bottom: 1px solid #f3f4f6; 
+                display: flex; 
+                justify-content: space-between; 
+                align-items: center;
+                text-align: right;
+            }
+            td:last-child { border-bottom: none; margin-top: 10px; justify-content: center; }
+            td::before { 
+                content: attr(data-label); 
+                font-weight: 600; 
+                text-align: left; 
+                color: #4b5563;
+                margin-right: 10px;
+            }
+            .amount-col { text-align: right; }
+        }
+
+.empty-state { text-align: center; padding: 40px 20px; color: #9ca3af; background: white; border-radius: 12px; }
+
+/* Notification */
+        .notification, .success-msg { padding: 15px; margin-bottom: 20px; border-radius: 10px; display: none; font-size: 0.95rem; }
+        .notification { background-color: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+        .success-msg { background-color: #f0fdf4; color: #166534; border: 1px solid #bbf7d0; }
+
+/* MODAL STYLES */
+        .modal-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.5); display: none; align-items: center; justify-content: center;
+            z-index: 1000; backdrop-filter: blur(2px); padding: 20px;
+        }
+        .modal-overlay.active { display: flex; }
+
+.modal-content {
+            background: white; padding: 25px; border-radius: 16px; width: 100%; max-width: 500px;
+            box-shadow: 0 20px 25px rgba(0,0,0,0.1); position: relative;
+            max-height: 90vh; overflow-y: auto;
+            animation: slideUp 0.3s ease-out;
+        }
+
+.modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+        .modal-header h3 { margin: 0; color: var(--payer-btn-color); font-size: 1.2rem; }
+        .close-modal { background: #f3f4f6; border: none; width: 36px; height: 36px; border-radius: 50%; font-size: 1.3rem; cursor: pointer; color: #6b7280; }
+        .close-modal:active { background: #e5e7eb; }
+
+/* Media Input Styles */
+        .media-input-group { display: flex; gap: 10px; margin-bottom: 10px; }
+        .media-btn {
+            flex: 1; background-color: #f9fafb; border: 2px dashed var(--border-color); padding: 20px;
+            border-radius: 12px; cursor: pointer; text-align: center;
+        }
+        .media-btn:active { border-color: var(--primary-color); background-color: #f0fdf4; }
+        .media-btn span { display: block; font-size: 2rem; margin-bottom: 5px; }
+        .media-btn small { color: #6b7280; font-size: 0.8rem; font-weight: 600; }
+        .hidden-input { display: none; }
+        #proof-preview { margin-top: 15px; text-align: center; display: none; }
+        #proof-preview img { max-width: 100%; max-height: 200px; border-radius: 10px; border: 1px solid var(--border-color); }
+
+/* Split Row for Inputs */
+        .split-row { display: flex; gap: 15px; }
+
+/* OCR SPECIFIC STYLES */
+        #ocr-cam-view {
+            position: relative;
+            background: #000;
+            border-radius: 12px;
+            overflow: hidden;
+            margin-bottom: 15px;
+            aspect-ratio: 4/3;
+            display: flex; align-items: center; justify-content: center;
+        }
+        #ocr-video { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .ocr-overlay {
+            position: absolute; inset: 0; pointer-events: none;
+            display: flex; align-items: center; justify-content: center;
+        }
+        .scan-frame {
+            width: 90%; height: 70%;
+            border: 2px solid rgba(255, 255, 255, 0.5);
+            border-radius: 12px;
+            box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.4);
+        }
+        .ocr-loading-overlay {
+            position: absolute; inset: 0;
+            background: rgba(0,0,0,0.8);
+            display: none; flex-direction: column;
+            align-items: center; justify-content: center;
+            color: white; text-align: center; padding: 20px;
+        }
+        .ocr-loading-overlay.active { display: flex; }
+        .spinner {
+            width: 50px; height: 50px;
+            border: 5px solid rgba(255,255,255,0.3);
+            border-top-color: #fff;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 15px;
+        }
+
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes slideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+/* MOBILE SPECIFIC MODAL TWEAKS */
+        @media (max-width: 600px) {
+            .modal-overlay {
+                align-items: flex-end;
+                padding: 0;
+                background: rgba(0,0,0,0.6);
+            }
+            .modal-content {
+                border-radius: 20px 20px 0 0;
+                width: 100%;
+                max-width: 100%;
+                padding: 20px;
+                max-height: 95vh;
+                animation: slideUpMobile 0.3s ease-out;
+            }
+            @keyframes slideUpMobile { from { transform: translateY(100%); } to { transform: translateY(0); } }
+
+.summary-container { grid-template-columns: 1fr; gap: 10px; }
+            .summary-card { display: flex; justify-content: space-between; align-items: center; padding: 15px; }
+            .summary-card .value { font-size: 1.2rem; margin-top: 0; }
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <header>
+        <h1>SISTEM REKOD AMIL V03</h1>
+        <p>YPJN - INSTAQLIM</p>
+        <a href="https://stiqdat.interactivelink.site/zakat" target="_blank" rel="noopener noreferrer" class="btn-portal">
+            PORTAL ZAKAT INSTAQLIM
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="width:18px; height:18px; margin-left:8px;">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+            </svg>
+        </a>
+    </header>
+
+<div class="notification" id="error-msg">Sila isi semua maklumat yang diperlukan.</div>
+    <div class="success-msg" id="success-msg">Data berjaya disimpan.</div>
+
+<div class="dashboard-grid">
+        <div class="left-panel">
+            <div class="card">
+                <h2>Tambah Rekod Sumbangan</h2>
+                <form id="calculator-form">
+                    <div class="form-group">
+                        <label for="pic-name">Nama Pegawai / Amil</label>
+                        <select id="pic-name" required>
+                            <option value="" disabled selected>-- Pilih Pegawai --</option>
+                            <option value="1 - Shahril">1 - Shahril</option>
+                            <option value="2 - Hafiz">2 - Hafiz</option>
+                            <option value="3 - Ati">3 - Ati</option>
+                            <option value="4 - Syakirul">4 - Syakirul</option>
+                            <option value="5 - Aisyah">5 - Aisyah</option>
+                            <option value="6 - Nora">6 - Nora</option>
+                            <option value="7 - Ayu">7 - Ayu</option>
+                            <option value="8 - Aliff">8 - Aliff</option>
+                            <option value="9 - Idwan">9 - Idwan</option>
+                            <option value="10 - Ustazah Syikin">10 - Ustazah Syikin</option>
+                            <option value="11 - Dr Ruhul">11 - Dr Ruhul</option>
+                            <option value="12 - Muhaimin">12 - Muhaimin</option>
+                            <option value="13 - Sufian">13 - Sufian</option>
+                            <option value="14 - Shahmi">14 - Shahmi</option>
+                            <option value="15 - Pn Ros">15 - Pn Ros</option>
+                        </select>
+                    </div>
+
+<div class="form-group">
+                        <label for="collection-type">Kategori Sumbangan</label>
+                        <select id="collection-type" required onchange="handleCategoryChange()">
+                            <option value="" disabled selected>-- Pilih Kategori --</option>
+                            <optgroup label="Kadar Piawai">
+                                <option value="0">Pemproses Sahaja</option>
+                                <option value="standard_1_8">Standard (1/8 - 12.5%)</option>
+                                <option value="standard_1_24">Rakan Kerjasama / NGO (1/24)</option>
+                                <option value="custom_range">Fleksibel (10% - 25%)</option>
+                            </optgroup>
+                            <optgroup label="Situasi Khas">
+                                <option value="lzsl_rep_resit">Resit LZS / Reruai</option>
+                                <option value="direct_maahad">Terus ke Maahad (1/8)</option>
+                                <option value="tax_exempt">Resit Pengecualian Cukai</option>
+                            </optgroup>
+                        </select>
+                        <div class="helper-text" id="rate-desc">Pilih kategori.</div>
+                    </div>
+
+<div class="form-group">
+                        <label for="payment-location">Lokasi Pembayaran</label>
+                        <select id="payment-location" required>
+                            <option value="" disabled selected>-- Pilih Lokasi --</option>
+                            <option value="Dalam Talian">Dalam Talian</option>
+                            <option value="Kaunter A">Kaunter A-CLC</option>
+                            <option value="Kaunter B">Kaunter B-MyDIN</option>
+                            <option value="Kaunter C">Kaunter C</option>
+                            <option value="Kaunter D">Kaunter D</option>
+                        </select>
+                    </div>
+
+<div class="form-group" id="custom-percent-group">
+                        <label for="custom-percent">Masukkan Peratusan (%)</label>
+                        <input type="number" id="custom-percent" min="10" max="25" step="0.5" value="12.5" oninput="validatePercent(this)">
+                    </div>
+
+<div class="form-group">
+                        <label for="amount">Jumlah Kutipan (RM)</label>
+                        <input type="number" id="amount" placeholder="0.00" min="0" step="0.01" required inputmode="decimal">
+                    </div>
+
+<div class="form-group">
+                        <div class="checkbox-group">
+                            <input type="checkbox" id="is-receipt-processor" onchange="toggleReceiptField()">
+                            <label for="is-receipt-processor" style="margin:0; cursor:pointer; font-weight:600; font-size:0.95rem;">Pemproses Resit?</label>
+                        </div>
+                        <div id="receipt-section">
+                            <label for="receipt-count" style="margin-top:10px;">Jumlah Resit</label>
+                            <input type="number" id="receipt-count" placeholder="0" min="0" value="0" inputmode="numeric">
+                            <div class="helper-text">Upah: RM 0.50 / resit</div>
+                            <div class="checkbox-group sub-option" style="margin-top: 10px; background-color: #eff6ff; border-color: #bfdbfe;">
+                                <input type="checkbox" id="is-additional-data">
+                                <label for="is-additional-data" style="margin:0; cursor:pointer;">Data Tambahan (+RM 1.00)</label>
+                            </div>
+                        </div>
+                    </div>
+
+<div class="form-group">
+                        <label for="notes">Catatan</label>
+                        <input type="text" id="notes" placeholder="Cth: Kutipan Kaunter">
+                    </div>
+
+<div class="btn-group">
+                        <button type="submit" class="btn" id="submit-btn"><span id="btn-text">Kira & Simpan</span></button>
+                        <button type="button" class="btn btn-payer" onclick="openPayerModal()">DATA PEMBAYAR</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+<div class="right-panel">
+            <div class="summary-container">
+                <div class="summary-card">
+                    <h3>Jumlah Kutipan</h3>
+                    <div class="value" id="total-collection">RM 0.00</div>
+                </div>
+                <div class="summary-card secondary">
+                    <h3>Jumlah Komisyen</h3>
+                    <div class="value" id="total-commission">RM 0.00</div>
+                </div>
+            </div>
+
+<div class="card">
+                <h2>Senarai Pengiraan</h2>
+                <div class="table-responsive">
+                    <table id="calculation-table">
+                        <thead>
+                            <tr>
+                                <th>PIC</th>
+                                <th>Kategori</th>
+                                <th>Lokasi</th>
+                                <th class="amount-col">Kutipan</th>
+                                <th class="amount-col">Resit</th>
+                                <th class="amount-col">Komisyen</th>
+                                <th>Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody id="table-body"></tbody>
+                    </table>
+                    <div id="empty-state" class="empty-state">Tiada data rekod.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL DATA PEMBAYAR -->
+<div class="modal-overlay" id="payer-modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3>Data Pembayar</h3>
+            <button class="close-modal" onclick="closePayerModal()">×</button>
+        </div>
+
+<!-- BUTANG IMBAS BARU -->
+        <button type="button" class="btn btn-scan" onclick="openCameraModal()">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" style="margin-right:8px;">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            IMBAS KAD PENGENALAN
+        </button>
+
+<form id="payer-form">
+            <div class="form-group">
+                <label for="payer-name">NAMA PENUH <span style="color:red">*</span></label>
+                <input type="text" id="payer-name" required placeholder="Nama seperti kad pengenalan" autocomplete="name">
+            </div>
+
+<!-- SUSUNAN BAHARU: KP & HP -->
+            <div class="split-row">
+                <div class="form-group" style="flex: 1;">
+                    <label for="payer-ic">NO KP <span style="color:red">*</span></label>
+                    <input type="text" id="payer-ic" required placeholder="Tanpa tanda sempang" inputmode="numeric" pattern="\d*">
+                </div>
+                <div class="form-group" style="flex: 1;">
+                    <label for="payer-phone">NO HP <span style="color:red">*</span></label>
+                    <input type="tel" id="payer-phone" required placeholder="01xxxxxxxxx" inputmode="tel">
+                </div>
+            </div>
+
+<!-- SUSUNAN BAHARU: ALAMAT -->
+            <div class="form-group">
+                <label for="payer-address">ALAMAT</label>
+                <textarea id="payer-address" rows="2" placeholder="Alamat kediaman"></textarea>
+            </div>
+
+<!-- EMAIL (PILIHAN) -->
+            <div class="form-group">
+                <label for="payer-email">EMAIL (Pilihan)</label>
+                <input type="email" id="payer-email" placeholder="Kosongkan jika tiada">
+            </div>
+
+<div class="form-group">
+                <label for="payer-zakat-type">JENIS ZAKAT <span style="color:red">*</span></label>
+                <select id="payer-zakat-type" required>
+                    <option value="" disabled selected>-- Pilih Jenis --</option>
+                    <option value="Fitrah">Zakat Fitrah</option>
+                    <option value="Zakat Pendapatan">Zakat Pendapatan</option>
+                    <option value="Zakat Simpanan">Zakat Simpanan</option>
+                    <option value="Zakat Perniagaan">Zakat Perniagaan</option>
+                    <option value="Zakat Emas">Zakat Emas</option>
+                    <option value="Zakat Perak">Zakat Perak</option>
+                    <option value="Fidyah">Fidyah</option>
+                    <option value="Wakaf">Wakaf</option>
+                    <option value="Infaq">Infaq</option>
+                </select>
+            </div>
+
+<div class="form-group">
+                <label for="payer-officer">PEGAWAI BERTUGAS <span style="color:red">*</span></label>
+                <select id="payer-officer" required>
+                    <option value="" disabled selected>-- Pilih Pegawai --</option>
+                    <!-- Options generated by JS or hard copied -->
+                    <option value="1 - Shahril">1 - Shahril</option>
+                    <option value="2 - Hafiz">2 - Hafiz</option>
+                    <option value="3 - Ati">3 - Ati</option>
+                    <option value="4 - Syakirul">4 - Syakirul</option>
+                    <option value="5 - Aisyah">5 - Aisyah</option>
+                    <option value="6 - Nora">6 - Nora</option>
+                    <option value="7 - Ayu">7 - Ayu</option>
+                    <option value="8 - Aliff">8 - Aliff</option>
+                    <option value="9 - Idwan">9 - Idwan</option>
+                    <option value="10 - Ustazah Syikin">10 - Ustazah Syikin</option>
+                    <option value="11 - Dr Ruhul">11 - Dr Ruhul</option>
+                    <option value="12 - Muhaimin">12 - Muhaimin</option>
+                    <option value="13 - Sufian">13 - Sufian</option>
+                    <option value="14 - Shahmi">14 - Shahmi</option>
+                    <option value="15 - Pn Ros">15 - Pn Ros</option>
+                </select>
+            </div>
+
+<div class="form-group">
+                <label for="payer-amount">JUMLAH BAYARAN (RM) <span style="color:red">*</span></label>
+                <input type="number" id="payer-amount" step="0.01" min="0" required inputmode="decimal">
+            </div>
+
+<div class="form-group">
+                <label>BUKTI PEMBAYARAN</label>
+                <div class="media-input-group">
+                    <div class="media-btn" onclick="document.getElementById('proof-camera').click()">
+                        <span>📷</span>
+                        <small>KAMERA</small>
+                    </div>
+                    <div class="media-btn" onclick="document.getElementById('proof-file').click()">
+                        <span>📁</span>
+                        <small>FAIL</small>
+                    </div>
+                </div>
+                <input type="file" id="proof-camera" class="hidden-input" accept="image/*" capture="environment" onchange="handleProofFile(this)">
+                <input type="file" id="proof-file" class="hidden-input" accept="image/*,.pdf" onchange="handleProofFile(this)">
+
+<div id="proof-preview">
+                    <img id="preview-img" src="#" alt="Preview">
+                    <div id="preview-pdf" style="display:none; padding:15px; background:#f3f4f6; border-radius:10px; margin-top:5px;">
+                        <small>📄 Fail PDF dipilih</small>
+                    </div>
+                    <div id="preview-compress-status" style="font-size:0.85em; color:var(--primary-color); margin-top:8px; font-weight:600;"></div>
+                </div>
+                <div class="helper-text">Gambar akan dimampatkan automatik (< 2MB).</div>
+            </div>
+
+<div class="btn-group" style="margin-top: 30px;">
+                <button type="submit" class="btn btn-payer" id="payer-submit-btn">SIMPAN DATA PEMBAYAR</button>
+                <button type="button" class="btn btn-receipt" onclick="generateReceipt()">JANA RESIT PDF</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL KAMERA OCR (BARU) -->
+<div class="modal-overlay" id="camera-modal">
+    <div class="modal-content" style="max-width: 400px;">
+        <div class="modal-header">
+            <h3 style="color: var(--scan-btn-color);">Imbas Kad Pengenalan</h3>
+            <button class="close-modal" onclick="closeCameraModal()">×</button>
+        </div>
+
+<div id="ocr-cam-view">
+            <video id="ocr-video" autoplay playsinline muted></video>
+            <div class="ocr-overlay">
+                <div class="scan-frame"></div>
+            </div>
+            <div id="ocr-loading-overlay" class="ocr-loading-overlay">
+                <div class="spinner"></div>
+                <p>Memproses Imej...</p>
+                <p id="ocr-status-text" style="font-size: 0.8rem; opacity: 0.7;"></p>
+            </div>
+        </div>
+
+<button type="button" class="btn btn-scan" style="width: 100%;" id="capture-btn" onclick="captureAndProcess()">
+            AMBIL GAMBAR
+        </button>
+    </div>
+</div>
+
+<!-- Hidden Canvases for OCR -->
+<canvas id="ocr-canvas-capture" style="display:none;"></canvas>
+<canvas id="ocr-canvas-process" style="display:none;"></canvas>
+
+<script>
+    const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwQopR_rxaYtzFlKIs9tdYvgxdX3gZTdmdwXJ3-UDdprkRNzcOlKBTuR4VzaoKm4EvS/exec";
+    
+    let entries = [];
+    let selectedProofFile = null;
+    
+    // --- Variables for OCR ---
+    let ocrStream = null;
+
+    const form = document.getElementById('calculator-form');
+    const collectionTypeSelect = document.getElementById('collection-type');
+    const customPercentGroup = document.getElementById('custom-percent-group');
+    const rateDesc = document.getElementById('rate-desc');
+    const tableBody = document.getElementById('table-body');
+    const emptyState = document.getElementById('empty-state');
+    const errorMsg = document.getElementById('error-msg');
+    const successMsg = document.getElementById('success-msg');
+    const receiptCheckbox = document.getElementById('is-receipt-processor');
+    const receiptSection = document.getElementById('receipt-section');
+    const submitBtn = document.getElementById('submit-btn');
+    const btnText = document.getElementById('btn-text');
+
+    const payerModal = document.getElementById('payer-modal');
+    const payerForm = document.getElementById('payer-form');
+    const payerAmountInput = document.getElementById('payer-amount');
+    
+    const RATES = {
+        'standard_1_8': { desc: '12.5% (1/8)', calc: (amt) => amt * 0.125 },
+        'standard_1_16': { desc: '6.25% (1/16)', calc: (amt) => amt * 0.0625 },
+        'standard_1_24': { desc: '~4.17% (1/24)', calc: (amt) => amt * (1/24) },
+        'lzsl_rep_resit': { desc: '1/8 drp 43.75%', calc: (amt) => amt * 0.4375 * 0.125 },
+        'direct_maahad': { desc: '12.5% (1/8)', calc: (amt) => amt * 0.125 },
+        'tax_exempt': { desc: '12.5% (1/8)', calc: (amt) => amt * 0.125 }
+    };
+
+    function formatRM(amount) { return 'RM ' + parseFloat(amount).toFixed(2); }
+
+    function handleCategoryChange() {
+        const value = collectionTypeSelect.value;
+        errorMsg.style.display = 'none';
+        if (value === 'custom_range') {
+            customPercentGroup.style.display = 'block';
+            rateDesc.textContent = 'Kadar fleksibel ikut keperluan asnaf.';
+        } else if (RATES[value]) {
+            customPercentGroup.style.display = 'none';
+            rateDesc.textContent = 'Kadar: ' + RATES[value].desc;
+        } else {
+            customPercentGroup.style.display = 'none';
+            rateDesc.textContent = 'Pilih kategori.';
+        }
+    }
+
+    function validatePercent(input) {
+        let val = parseFloat(input.value);
+        if (val < 10) input.value = 10;
+        if (val > 25) input.value = 25;
+    }
+
+    function toggleReceiptField() {
+        receiptSection.style.display = receiptCheckbox.checked ? 'block' : 'none';
+    }
+    
+    function openPayerModal() {
+        const mainAmount = document.getElementById('amount').value;
+        payerAmountInput.value = mainAmount ? mainAmount : '';
+        payerModal.classList.add('active');
+        document.body.style.overflow = 'hidden'; 
+    }
+
+    function closePayerModal() {
+        payerModal.classList.remove('active');
+        document.body.style.overflow = 'auto'; 
+        selectedProofFile = null;
+        document.getElementById('proof-preview').style.display = 'none';
+        document.getElementById('proof-camera').value = '';
+        document.getElementById('proof-file').value = '';
+    }
+
+    // =======================================================
+    // OCR FUNCTIONALITY
+    // =======================================================
+
+    async function openCameraModal() {
+        document.getElementById('camera-modal').classList.add('active');
+        document.getElementById('ocr-loading-overlay').classList.remove('active');
+        try {
+            ocrStream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }
+            });
+            document.getElementById('ocr-video').srcObject = ocrStream;
+        } catch (err) {
+            alert('Tidak dapat mengakses kamera. Sila benarkan kebenaran kamera.');
+            closeCameraModal();
+        }
+    }
+
+    function closeCameraModal() {
+        document.getElementById('camera-modal').classList.remove('active');
+        if (ocrStream) {
+            ocrStream.getTracks().forEach(track => track.stop());
+            ocrStream = null;
+        }
+    }
+
+    function preprocessImage(imageDataUrl) {
+        return new Promise((resolve) => {
+            const img = new Image();
+            img.onload = () => {
+                const canvas = document.getElementById('ocr-canvas-process');
+                const maxW = 1000;
+                let w = img.width;
+                let h = img.height;
+                if (w > maxW) { h = Math.round(h * maxW / w); w = maxW; }
+                
+                canvas.width = w; canvas.height = h;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, w, h);
+                
+                const imageData = ctx.getImageData(0, 0, w, h);
+                const data = imageData.data;
+                const factor = 1.5;
+                
+                for (let i = 0; i < data.length; i += 4) {
+                    let gray = (0.299 * data[i]) + (0.587 * data[i+1]) + (0.114 * data[i+2]);
+                    gray = factor * (gray - 128) + 128;
+                    gray = Math.max(0, Math.min(255, gray));
+                    data[i] = gray; data[i+1] = gray; data[i+2] = gray;
+                }
+                ctx.putImageData(imageData, 0, 0);
+                resolve(canvas.toDataURL('image/jpeg', 0.9));
+            };
+            img.src = imageDataUrl;
+        });
+    }
+
+    async function captureAndProcess() {
+        const video = document.getElementById('ocr-video');
+        const canvas = document.getElementById('ocr-canvas-capture');
+        const loadingOverlay = document.getElementById('ocr-loading-overlay');
+        const statusText = document.getElementById('ocr-status-text');
+        
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(video, 0, 0);
+        const imageDataUrl = canvas.toDataURL('image/jpeg', 0.9);
+
+        loadingOverlay.classList.add('active');
+        statusText.innerText = 'Menambah kualiti imej...';
+
+        try {
+            const processedImage = await preprocessImage(imageDataUrl);
+            statusText.innerText = 'Mengekstrak teks...';
+
+            const result = await Tesseract.recognize(processedImage, 'ind+eng', {
+                logger: m => {
+                    if (m.status === 'recognizing text') statusText.innerText = `Mengekstrak... ${Math.round(m.progress*100)}%`;
+                },
+                tessedit_pageseg_mode: 6
+            });
+
+            const text = result.data.text;
+            const parsed = parseTextV7(text);
+
+            // Fill Form
+            document.getElementById('payer-name').value = parsed.name;
+            document.getElementById('payer-ic').value = parsed.ic.replace(/-/g, ''); // Remove dashes
+            document.getElementById('payer-address').value = parsed.address;
+
+            closeCameraModal();
+
+        } catch (err) {
+            console.error(err);
+            alert('Ralat semasa pemprosesan OCR.');
+            loadingOverlay.classList.remove('active');
+        }
+    }
+
+    function parseTextV7(text) {
+        // 1. IC
+        const icRegex = /\b(\d{6}[-\s:.]?\d{2}[-\s:.]?\d{4})\b/;
+        const icMatch = text.match(icRegex);
+        let ic = '';
+        if (icMatch) {
+            const digits = icMatch[1].replace(/\D/g, '');
+            if (digits.length === 12) ic = `${digits.slice(0,6)}-${digits.slice(6,8)}-${digits.slice(8)}`;
+        }
+
+        const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 1);
+
+        // 2. Name
+        let name = '';
+        let nameIndex = -1;
+        const nameKeywords = ['BIN', 'BINTI', 'A/L', 'A/P', 'IN'];
+        
+        for (let i = 0; i < lines.length; i++) {
+            const upperLine = lines[i].toUpperCase();
+            for (const keyword of nameKeywords) {
+                if (new RegExp(`\\b${keyword}\\b`).test(upperLine)) {
+                    name = lines[i];
+                    nameIndex = i;
+                    break;
+                }
+            }
+            if (nameIndex !== -1) break;
+        }
+        if (name) name = name.replace(/[^a-zA-Z\s]/g, ' ').replace(/\s+/g, ' ').trim();
+
+        // 3. Address
+        let addressParts = [];
+        const stopWords = ['ISLAM', 'WARGANEGARA', 'LELAKI', 'PEREMPUAN', 'MYKAD', 'KAD PENGENALAN', 'MALAYSIA', 'ISLAMIC', 'SANEGAR', 'POLIS', 'SEARCH', 'IDENTITY CARD', 'CARD', 'MRs', 'FB', 'JAN', 'NG'];
+        const addrKeywords = ['JALAN', 'TAMAN', 'FELDA', 'KOTA', 'JOHOR', 'TIMUR', 'BARAT', 'UTARA', 'SELATAN', 'KAMPUNG', 'BLOK', 'LORONG', 'NO', 'KEDAH', 'KELANTAN', 'SELANGOR', 'PERAK', 'PAHANG', 'TERENGGANU', 'MELAKA', 'NEGERI', 'SEMBILAN', 'KUALA', 'LUMPUR', 'PUTRAJAYA', 'LABUAN', 'SABAH', 'SARAWAK', 'TINGGI', 'PAPAN', 'MUDA', 'LUAR', 'DALAM', 'FELCRA', 'SET'];
+
+        if (nameIndex !== -1) {
+            for (let i = nameIndex + 1; i < lines.length; i++) {
+                let line = lines[i];
+                let upperLine = line.toUpperCase();
+                const symbols = (line.match(/[^a-zA-Z0-9\s]/g) || []).length;
+                if (symbols > line.length * 0.6) continue;
+
+                let hasAddrKeyword = addrKeywords.some(k => upperLine.includes(k));
+                let hasNumber = /\d/.test(line);
+                let hasStopWord = stopWords.some(sw => new RegExp(`\\b${sw}\\b`).test(upperLine));
+
+                if (hasStopWord && !hasNumber && !hasAddrKeyword) continue;
+
+                if (hasAddrKeyword || hasNumber) {
+                    let cleanedLine = line;
+                    stopWords.forEach(sw => cleanedLine = cleanedLine.replace(new RegExp(`\\b${sw}\\b`, 'gi'), ''));
+                    cleanedLine = cleanedLine.replace(/[^a-zA-Z0-9\s,.\-]/g, ' ').replace(/\s+/g, ' ').trim();
+                    if (cleanedLine.length > 2) addressParts.push(cleanedLine);
+                }
+            }
+        }
+        
+        // Rescue mode if empty
+        if (addressParts.length === 0) {
+             const strongMarkers = ['FELDA', 'TAMAN', 'KOTA', 'JALAN', 'KAMPUNG', 'BLOK', 'JOHOR', 'SELANGOR', 'TIMUR', 'TINGGI'];
+             for (const line of lines) {
+                const upper = line.toUpperCase();
+                if (strongMarkers.some(m => upper.includes(m)) || (/\d/.test(line) && (upper.includes('NO') || upper.includes('LOT')))) {
+                    let cleaned = line.replace(/[^a-zA-Z0-9\s,.\-]/g, ' ').trim();
+                    if (cleaned !== name && cleaned.length > 3 && !addressParts.includes(cleaned)) addressParts.push(cleaned);
+                }
+             }
+        }
+
+        return { ic, name, address: addressParts.join(', ') };
+    }
+
+    // =======================================================
+    // END OCR FUNCTIONALITY
+    // =======================================================
+
+
+    // IMAGE COMPRESSION
+    function compressImage(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.src = e.target.result;
+                img.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    let w = img.width;
+                    let h = img.height;
+                    const maxW = 1920;
+                    if (w > maxW) { h = Math.round(h * maxW / w); w = maxW; }
+                    canvas.width = w; canvas.height = h;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, w, h);
+                    const targetSize = 2 * 1024 * 1024;
+                    let quality = 0.8;
+                    const processBlob = (q) => {
+                        canvas.toBlob(blob => {
+                            if (!blob) { reject("Gagal memampatkan gambar"); return; }
+                            if (blob.size <= targetSize || q <= 0.1) { resolve(blob); } 
+                            else { processBlob(q - 0.1); }
+                        }, 'image/jpeg', q);
+                    };
+                    processBlob(quality);
+                };
+                img.onerror = reject;
+            };
+            reader.readAsDataURL(file);
+        });
+    }
+
+    async function handleProofFile(input) {
+        if (input.files && input.files[0]) {
+            const file = input.files[0];
+            const previewContainer = document.getElementById('proof-preview');
+            const previewImg = document.getElementById('preview-img');
+            const previewPdf = document.getElementById('preview-pdf');
+            const previewStatus = document.getElementById('preview-compress-status');
+
+            previewStatus.innerText = "";
+            selectedProofFile = null;
+
+            if (file.type.startsWith('image/')) {
+                previewStatus.innerText = "Sedang memampatkan...";
+                previewContainer.style.display = 'block';
+                previewImg.style.display = 'none';
+                previewPdf.style.display = 'none';
+
+                try {
+                    const compressedBlob = await compressImage(file);
+                    selectedProofFile = new File([compressedBlob], file.name.replace(/\.[^/.]+$/, ".jpg"), { type: 'image/jpeg' });
+                    
+                    const reader = new FileReader();
+                    reader.onload = function(e) {
+                        previewImg.src = e.target.result;
+                        previewImg.style.display = 'block';
+                        const finalSizeMB = (selectedProofFile.size / (1024*1024)).toFixed(2);
+                        previewStatus.innerText = `✔️ Sedia (${finalSizeMB} MB)`;
+                        previewStatus.style.color = "var(--primary-color)";
+                    };
+                    reader.readAsDataURL(compressedBlob);
+                } catch (err) {
+                    console.error(err);
+                    alert("Gagal memproses gambar.");
+                    previewStatus.innerText = "Ralat.";
+                    previewStatus.style.color = "red";
+                }
+            } else if (file.type === 'application/pdf') {
+                if (file.size > 3 * 1024 * 1024) { alert("Fail PDF terlalu besar. Had 3MB."); input.value = ''; return; }
+                selectedProofFile = file;
+                previewImg.style.display = 'none';
+                previewPdf.style.display = 'block';
+                previewPdf.innerHTML = `<small>📄 ${file.name}</small>`;
+                previewStatus.innerText = "";
+                previewContainer.style.display = 'block';
+            }
+            
+            if (input.id === 'proof-camera') document.getElementById('proof-file').value = '';
+            if (input.id === 'proof-file') document.getElementById('proof-camera').value = '';
+        }
+    }
+
+    function getBase64(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.readAsDataURL(file);
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = error => reject(error);
+        });
+    }
+
+    function numberToWords(num) {
+        const satuan = ['', 'SATU', 'DUA', 'TIGA', 'EMPAT', 'LIMA', 'ENAM', 'TUJUH', 'LAPAN', 'SEMBILAN'];
+        const belas = ['SEPULUH', 'SEBELAS', 'DUA BELAS', 'TIGA BELAS', 'EMPAT BELAS', 'LIMA BELAS', 'ENAM BELAS', 'TUJUH BELAS', 'LAPAN BELAS', 'SEMBILAN BELAS'];
+        if (num === 0) return '';
+        let str = '';
+        const rupiah = Math.floor(num);
+        const sen = Math.round((num - rupiah) * 100);
+        function convertRatus(n) {
+            if (n < 10) return satuan[n];
+            if (n >= 10 && n < 20) return belas[n - 10];
+            if (n < 100) return satuan[Math.floor(n/10)] + ' PULUH ' + satuan[n % 10];
+            if (n < 200) return 'SERATUS ' + convertRatus(n - 100);
+            if (n < 1000) return satuan[Math.floor(n/100)] + ' RATUS ' + convertRatus(n % 100);
+            return n.toString();
+        }
+        if (rupiah > 0) { if (rupiah < 1000) str = convertRatus(rupiah); else str = rupiah.toLocaleString('ms-MY'); }
+        let result = str + ' RINGGIT';
+        if (sen > 0) result += ' ' + satuan[sen] + ' SEN';
+        return result;
+    }
+
+    function generateReceipt() {
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [80, 190] });
+        const nama = document.getElementById('payer-name').value;
+        const alamat = document.getElementById('payer-address').value;
+        const ic = document.getElementById('payer-ic').value;
+        const telefon = document.getElementById('payer-phone').value;
+        const jenisZakat = document.getElementById('payer-zakat-type').value;
+        const pegawai = document.getElementById('payer-officer').value;
+        const jumlahStr = document.getElementById('payer-amount').value;
+        const jumlah = parseFloat(jumlahStr);
+        const tarikh = new Date().toLocaleDateString('ms-MY');
+        const masa = new Date().toLocaleTimeString('ms-MY');
+
+        if (!nama || !jumlahStr || isNaN(jumlah)) { alert("Sila isi NAMA dan JUMLAH BAYARAN terlebih dahulu."); return; }
+
+        let y = 10; const centerX = 40;
+        doc.setFontSize(12); doc.setFont('helvetica', 'bold');
+        doc.text("IPIS LZS-INSTAQLIM", centerX, y, { align: 'center' }); y += 5;
+        doc.setFontSize(9); doc.setFont('helvetica', 'normal');
+        doc.text("Kaunter Kutipan Zakat IPIS", centerX, y, { align: 'center' }); y += 4;
+        doc.text("Tel: 013-2079409", centerX, y, { align: 'center' }); y += 8;
+        doc.setLineWidth(0.5); doc.line(5, y, 75, y); y += 5;
+        doc.setFontSize(8);
+        doc.text(`No Resit: ${Date.now()}`, 5, y); y += 4;
+        doc.text(`Tarikh: ${tarikh} ${masa}`, 5, y); y += 6;
+        doc.setLineWidth(0.2); doc.line(5, y, 75, y); y += 4;
+        doc.setFont('helvetica', 'bold'); doc.text("MAKLUMAT PEMBAYAR:", 5, y); doc.setFont('helvetica', 'normal'); y += 5;
+        const splitNama = doc.splitTextToSize(nama, 70); doc.text(splitNama, 5, y); y += (splitNama.length * 3);
+        
+        if(alamat) {
+            const splitAlamat = doc.splitTextToSize(alamat, 70); 
+            doc.text(splitAlamat, 5, y); 
+            y += (splitAlamat.length * 3);
+        }
+        
+        doc.text(`No KP: ${ic}`, 5, y); y += 4;
+        doc.text(`Tel: ${telefon}`, 5, y); y += 6;
+        doc.setFont('helvetica', 'bold'); doc.text("JENIS: " + jenisZakat, 5, y); doc.setFont('helvetica', 'normal'); y += 5;
+        doc.setLineWidth(0.5); doc.line(5, y, 75, y); y += 5;
+        doc.setFontSize(10); doc.setFont('helvetica', 'bold');
+        doc.text("JUMLAH: " + formatRM(jumlah), 5, y); y += 5;
+        doc.setFontSize(7); doc.setFont('helvetica', 'italic');
+        doc.text("(" + numberToWords(jumlah) + ")", 5, y); y += 10;
+        doc.setLineWidth(0.2); doc.line(5, y, 75, y); y += 5;
+        doc.setFontSize(8); doc.setFont('helvetica', 'normal');
+        doc.text("Pegawai Bertugas:", 5, y); y += 4;
+        doc.setFont('helvetica', 'bold'); doc.text(pegawai, 5, y); y += 8;
+        doc.setFontSize(7);
+        doc.text("Resit ini adalah notifikasi janaan komputer.", centerX, y, { align: 'center' }); y += 3;
+        doc.text("Resit Rasmi akan dikeluarkan setelah selesai pengesahan.", centerX, y, { align: 'center' }); y += 3;
+        doc.text("Sila hubungi no di atas untuk pertanyaan.", centerX, y, { align: 'center' }); y += 3;
+        doc.text("Terima kasih atas sumbangan anda.", centerX, y, { align: 'center' });
+
+        doc.autoPrint();
+        doc.save('Notifikasi_Zakat_' + nama.replace(/\s/g, '_') + '.pdf');
+    }
+
+
+    async function savePayerData(e) {
+        e.preventDefault();
+        const submitBtn = document.getElementById('payer-submit-btn');
+        const originalText = submitBtn.innerText;
+        submitBtn.disabled = true;
+        submitBtn.innerText = "Memproses...";
+
+        try {
+            let fileBase64 = "";
+            let fileName = "";
+            if (selectedProofFile) {
+                const base64Result = await getBase64(selectedProofFile);
+                fileBase64 = base64Result.split(',')[1]; 
+                fileName = selectedProofFile.name;
+            }
+
+            // LOGIC EMAIL DEFAULT
+            let emailVal = document.getElementById('payer-email').value.trim();
+            if (!emailVal) {
+                emailVal = 'amil.instaqlim@gmail.com';
+            }
+
+            const payload = {
+                type: 'DATA_PEMBAYAR',
+                timestamp: new Date().toISOString(),
+                nama: document.getElementById('payer-name').value,
+                alamat: document.getElementById('payer-address').value,
+                noKp: document.getElementById('payer-ic').value,
+                email: emailVal,
+                noHp: document.getElementById('payer-phone').value,
+                jenisZakat: document.getElementById('payer-zakat-type').value,
+                pegawai: document.getElementById('payer-officer').value,
+                jumlahBayaran: document.getElementById('payer-amount').value,
+                buktiBayaran: fileBase64,
+                namaFail: fileName
+            };
+
+            const url = GOOGLE_SCRIPT_URL + "?redirect=false";
+            await fetch(url, {
+                method: "POST",
+                body: JSON.stringify(payload),
+                mode: 'no-cors',
+                headers: { "Content-Type": "text/plain" }
+            });
+
+            generateReceipt();
+            alert("Data berjaya disimpan & Resit telah dijana.");
+            closePayerModal();
+            payerForm.reset();
+            selectedProofFile = null;
+        } catch (error) {
+            console.error("Error:", error);
+            alert("Ralat berlaku semasa menyimpan data.");
+        } finally {
+            submitBtn.disabled = false;
+            submitBtn.innerText = originalText;
+        }
+    }
+
+    payerForm.addEventListener('submit', savePayerData);
+
+    async function saveToGoogleSheet(entryData) {
+        try {
+            const payload = {
+                type: 'KOMISYEN_AMIL',
+                name: entryData.name,
+                category: entryData.rateLabel,
+                location: entryData.location, 
+                amount: entryData.amount,
+                baseCommission: entryData.baseCommission,
+                receiptFee: entryData.receiptFee,
+                totalCommission: entryData.commission,
+                notes: entryData.notes
+            };
+            await fetch(GOOGLE_SCRIPT_URL + "?redirect=false", {
+                method: "POST",
+                body: JSON.stringify(payload),
+                mode: 'no-cors',
+                headers: { "Content-Type": "text/plain" }
+            });
+            return true;
+        } catch (error) { console.error("Error saving to Google Sheet:", error); throw error; }
+    }
+
+    form.addEventListener('submit', async function(e) {
+        e.preventDefault();
+        errorMsg.style.display = 'none';
+        successMsg.style.display = 'none';
+        submitBtn.disabled = true; btnText.innerHTML = 'Memproses...';
+        
+        const name = document.getElementById('pic-name').value;
+        const type = document.getElementById('collection-type').value;
+        const location = document.getElementById('payment-location').value; 
+        const amount = parseFloat(document.getElementById('amount').value);
+        const notes = document.getElementById('notes').value.trim();
+       
+        const isReceipt = receiptCheckbox.checked;
+        const receiptCount = isReceipt ? parseInt(document.getElementById('receipt-count').value) || 0 : 0;
+        const isAdditional = document.getElementById('is-additional-data').checked;
+        let receiptFee = 0; let receiptRatePerItem = 0;
+        if (isReceipt) {
+            receiptRatePerItem = 0.50;
+            if (isAdditional) receiptRatePerItem += 1.00;
+            receiptFee = receiptCount * receiptRatePerItem;
+        }
+        
+        let baseCommission = 0; let rateLabel = '';
+        if (type === 'custom_range') {
+            const percent = parseFloat(document.getElementById('custom-percent').value);
+            baseCommission = amount * (percent / 100);
+            rateLabel = percent + '% (Fleksibel)';
+        } else if (RATES[type]) {
+            baseCommission = RATES[type].calc(amount);
+            rateLabel = RATES[type].desc;
+        }
+        const totalCommission = baseCommission + receiptFee;
+        const entry = {
+            id: Date.now(), name, rateLabel, location, amount, baseCommission,
+            receiptCount, receiptRate: receiptRatePerItem, receiptFee, isAdditional,
+            commission: totalCommission, notes
+        };
+
+        try {
+            await saveToGoogleSheet(entry);
+            entries.push(entry);
+            renderTable();
+            updateSummary();
+            
+            document.getElementById('amount').value = '';
+            document.getElementById('notes').value = '';
+            document.getElementById('receipt-count').value = 0;
+            document.getElementById('is-additional-data').checked = false;
+            receiptCheckbox.checked = false;
+            toggleReceiptField();
+            collectionTypeSelect.value = "";
+            handleCategoryChange();
+            
+            successMsg.style.display = 'block';
+            setTimeout(() => { successMsg.style.display = 'none'; }, 3000);
+        } catch (error) {
+            errorMsg.style.display = 'block';
+            console.error("Submission Failed:", error);
+        } finally {
+            submitBtn.disabled = false; btnText.innerText = 'Kira & Simpan';
+        }
+    });
+
+    function deleteEntry(id) {
+        if(confirm("Padam rekod ini?")) {
+            entries = entries.filter(entry => entry.id !== id);
+            renderTable();
+            updateSummary();
+        }
+    }
+
+    function renderTable() {
+        tableBody.innerHTML = '';
+        if (entries.length === 0) { emptyState.style.display = 'block'; return; }
+        emptyState.style.display = 'none';
+        entries.forEach(entry => {
+            const tr = document.createElement('tr');
+            let receiptText = '-';
+            if (entry.receiptCount > 0) {
+                const rateString = formatRM(entry.receiptRate) + "/resit";
+                const extraNote = entry.isAdditional ? ' (+Data)' : '';
+                receiptText = `${entry.receiptCount} resit<br><small>${rateString}${extraNote}</small>`;
+            }
+            tr.innerHTML = `
+                <td data-label="PIC"><strong>${entry.name}</strong><br><span style="font-size:0.85em; color:#6b7280;">${entry.notes}</span></td>
+                <td data-label="Kategori">${entry.rateLabel}</td>
+                <td data-label="Lokasi">${entry.location}</td> 
+                <td data-label="Kutipan" class="amount-col">${formatRM(entry.amount)}</td>
+                <td data-label="Resit" class="amount-col">${receiptText}</td>
+                <td data-label="Komisyen" class="amount-col" style="color:var(--primary-color); font-weight:bold;">${formatRM(entry.commission)}</td>
+                <td data-label="Aksi" style="text-align: center;"><button class="btn btn-delete" onclick="deleteEntry(${entry.id})">Padam</button></td>
+            `;
+            tableBody.appendChild(tr);
+        });
+    }
+
+    function updateSummary() {
+        const totalCollection = entries.reduce((sum, entry) => sum + entry.amount, 0);
+        const totalCommission = entries.reduce((sum, entry) => sum + entry.commission, 0);
+        document.getElementById('total-collection').textContent = formatRM(totalCollection);
+        document.getElementById('total-commission').textContent = formatRM(totalCommission);
+    }
+       
+    handleCategoryChange();
+</script>
+
+</body>
+</html>
