@@ -1,9 +1,14 @@
 import {
+  AlertCircle,
   Camera,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   FileText,
   Image as ImageIcon,
   Loader2,
   Printer,
+  RotateCw,
   ScanLine,
   Upload,
   X,
@@ -20,6 +25,7 @@ import {
   compressProofImage,
   fileToBase64,
   runMyKadOcr,
+  type ParsedMyKad,
 } from '../utils/mykadOcr';
 import {
   exportA4ReceiptPDF,
@@ -59,11 +65,21 @@ export function PayerModal({
   const [proofStatus, setProofStatus] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
-  // OCR camera state
+  // OCR camera & result state
   const [showCamera, setShowCamera] = useState(false);
   const [ocrBusy, setOcrBusy] = useState(false);
   const [ocrStatus, setOcrStatus] = useState('');
+  const [lastOcrSource, setLastOcrSource] = useState<{
+    dataUrl: string;
+    isCardCropped: boolean;
+    rotationDeg: 0 | 90 | 180 | 270;
+  } | null>(null);
+  const [lastOcrResult, setLastOcrResult] = useState<ParsedMyKad | null>(null);
+  const [showRawOcr, setShowRawOcr] = useState(false);
+
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const cameraContainerRef = useRef<HTMLDivElement | null>(null);
+  const guideFrameRef = useRef<HTMLDivElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const ocrFileInputRef = useRef<HTMLInputElement | null>(null);
   const proofCameraRef = useRef<HTMLInputElement | null>(null);
@@ -75,6 +91,9 @@ export function PayerModal({
       if (initialOfficer) setPegawai(initialOfficer);
     } else {
       stopCamera();
+      setLastOcrSource(null);
+      setLastOcrResult(null);
+      setShowRawOcr(false);
     }
   }, [isOpen, initialAmount, initialOfficer]);
 
@@ -93,16 +112,50 @@ export function PayerModal({
     setShowCamera(false);
   };
 
+  const applyParsedMyKad = (parsed: ParsedMyKad) => {
+    if (parsed.name) setNama(parsed.name);
+    if (parsed.ic) setNoKp(parsed.ic);
+    if (parsed.address) setAlamat(parsed.address);
+    setLastOcrResult(parsed);
+
+    const foundFields = [
+      parsed.ic ? 'No. KP' : '',
+      parsed.name ? 'Nama' : '',
+      parsed.address ? 'Alamat' : '',
+    ].filter(Boolean);
+
+    if (foundFields.length === 3) {
+      onNotify(
+        'success',
+        'Imbasan MyKad berjaya',
+        'No. KP, Nama dan Alamat telah diisi. Sila semak ketepatan sebelum simpan.'
+      );
+    } else if (foundFields.length > 0) {
+      onNotify(
+        'info',
+        `Imbasan separa (${foundFields.join(', ')})`,
+        'Sebahagian maklumat dikesan. Anda boleh pusing imej, imbas semula, atau lengkapkan secara manual.'
+      );
+    } else {
+      onNotify(
+        'error',
+        'Teks MyKad kurang jelas',
+        'Pastikan MyKad terang tanpa silau, atau cuba butang Pusing 90° & Imbas Semula.'
+      );
+    }
+  };
+
   const openCameraOcr = async () => {
     setShowCamera(true);
     setOcrStatus('');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
-          facingMode: 'environment',
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
         },
+        audio: false,
       });
       streamRef.current = stream;
       if (videoRef.current) {
@@ -113,36 +166,77 @@ export function PayerModal({
       onNotify(
         'error',
         'Kamera tidak dapat diakses',
-        'Sila benarkan akses kamera atau gunakan pilihan Muat Naik Gambar MyKad.'
+        'Sila benarkan akses kamera atau gunakan pilihan Muat Naik Imej MyKad.'
       );
     }
   };
 
   const captureFromCameraAndScan = async () => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      onNotify('error', 'Kamera belum bersedia', 'Sila tunggu seketika sebelum mengambil gambar.');
+      return;
+    }
+
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+
+    // Map the on-screen MyKad guide frame precisely back to intrinsic video pixels (object-cover)
+    let sx = 0;
+    let sy = 0;
+    let sw = vw;
+    let sh = vh;
+    let croppedToGuide = false;
+
+    const containerEl = cameraContainerRef.current;
+    const guideEl = guideFrameRef.current;
+    if (containerEl && guideEl) {
+      const cRect = containerEl.getBoundingClientRect();
+      const gRect = guideEl.getBoundingClientRect();
+      if (cRect.width > 0 && cRect.height > 0 && gRect.width > 0 && gRect.height > 0) {
+        const scale = Math.max(cRect.width / vw, cRect.height / vh);
+        const dispW = vw * scale;
+        const dispH = vh * scale;
+        const offsetX = (cRect.width - dispW) / 2;
+        const offsetY = (cRect.height - dispH) / 2;
+
+        const gx = gRect.left - cRect.left;
+        const gy = gRect.top - cRect.top;
+
+        // Add small 2.5% safety margin around guide box so card edges are never clipped
+        const padX = gRect.width * 0.025;
+        const padY = gRect.height * 0.025;
+
+        const rawSx = (gx - padX - offsetX) / scale;
+        const rawSy = (gy - padY - offsetY) / scale;
+        const rawSw = (gRect.width + padX * 2) / scale;
+        const rawSh = (gRect.height + padY * 2) / scale;
+
+        sx = Math.max(0, Math.round(rawSx));
+        sy = Math.max(0, Math.round(rawSy));
+        sw = Math.max(100, Math.min(vw - sx, Math.round(rawSw)));
+        sh = Math.max(60, Math.min(vh - sy, Math.round(rawSh)));
+        croppedToGuide = true;
+      }
+    }
+
     const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth || 1280;
-    canvas.height = video.videoHeight || 720;
+    canvas.width = sw;
+    canvas.height = sh;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.drawImage(video, 0, 0);
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
+    const dataUrl = canvas.toDataURL('image/png');
 
     setOcrBusy(true);
+    setLastOcrSource({ dataUrl, isCardCropped: croppedToGuide, rotationDeg: 0 });
     try {
-      const parsed = await runMyKadOcr(dataUrl, setOcrStatus);
-      if (parsed.name) setNama(parsed.name);
-      if (parsed.ic) setNoKp(parsed.ic);
-      if (parsed.address) setAlamat(parsed.address);
+      const parsed = await runMyKadOcr(dataUrl, setOcrStatus, {
+        isCardCropped: croppedToGuide,
+        rotationDeg: 0,
+      });
       stopCamera();
-      onNotify(
-        'success',
-        'Imbasan MyKad selesai',
-        parsed.name || parsed.ic
-          ? 'Maklumat yang dikesan telah diisi. Sila semak sebelum simpan.'
-          : 'Teks dikesan terhad. Sila semak dan lengkapkan secara manual.'
-      );
+      applyParsedMyKad(parsed);
     } catch (err) {
       onNotify(
         'error',
@@ -167,15 +261,12 @@ export function PayerModal({
         reader.onerror = () => reject(new Error('Gagal membaca imej.'));
         reader.readAsDataURL(file);
       });
-      const parsed = await runMyKadOcr(dataUrl, setOcrStatus);
-      if (parsed.name) setNama(parsed.name);
-      if (parsed.ic) setNoKp(parsed.ic);
-      if (parsed.address) setAlamat(parsed.address);
-      onNotify(
-        'success',
-        'Imbasan gambar MyKad selesai',
-        'Sila semak ketepatan nama, No. KP dan alamat sebelum menyimpan.'
-      );
+      setLastOcrSource({ dataUrl, isCardCropped: false, rotationDeg: 0 });
+      const parsed = await runMyKadOcr(dataUrl, setOcrStatus, {
+        isCardCropped: false,
+        rotationDeg: 0,
+      });
+      applyParsedMyKad(parsed);
     } catch (err) {
       onNotify(
         'error',
@@ -186,6 +277,31 @@ export function PayerModal({
       setOcrBusy(false);
       setOcrStatus('');
       e.target.value = '';
+    }
+  };
+
+  const handleRotateAndRescan = async () => {
+    if (!lastOcrSource || ocrBusy) return;
+    const nextRotation = (((lastOcrSource.rotationDeg + 90) % 360) as 0 | 90 | 180 | 270);
+    setOcrBusy(true);
+    setOcrStatus(`Memusing imej (${nextRotation}°) & mengimbas semula...`);
+    const nextSource = { ...lastOcrSource, rotationDeg: nextRotation };
+    setLastOcrSource(nextSource);
+    try {
+      const parsed = await runMyKadOcr(nextSource.dataUrl, setOcrStatus, {
+        isCardCropped: nextSource.isCardCropped,
+        rotationDeg: nextRotation,
+      });
+      applyParsedMyKad(parsed);
+    } catch (err) {
+      onNotify(
+        'error',
+        'Gagal mengimbas semula imej',
+        err instanceof Error ? err.message : undefined
+      );
+    } finally {
+      setOcrBusy(false);
+      setOcrStatus('');
     }
   };
 
@@ -274,6 +390,9 @@ export function PayerModal({
       setProofFile(null);
       setProofPreviewUrl(null);
       setProofStatus('');
+      setLastOcrSource(null);
+      setLastOcrResult(null);
+      setShowRawOcr(false);
       onClose();
     } finally {
       setIsSaving(false);
@@ -320,7 +439,7 @@ export function PayerModal({
                 Imbasan Kad Pengenalan (MyKad OCR)
               </p>
               <p className="mt-0.5 text-xs text-slate-600">
-                Isi nama, No. KP dan alamat secara automatik melalui kamera atau gambar.
+                Penapis anti-silau &amp; bacaan berbilang tahap untuk No. KP, Nama dan Alamat.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -353,15 +472,18 @@ export function PayerModal({
           </div>
 
           {ocrBusy && !showCamera && (
-            <div className="mt-3 flex items-center gap-2 text-xs font-medium text-emerald-700">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              <span>{ocrStatus || 'Memproses OCR...'}</span>
+            <div className="mt-3 flex items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs font-medium text-emerald-800">
+              <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+              <span>{ocrStatus || 'Memproses OCR MyKad...'}</span>
             </div>
           )}
 
           {showCamera && (
             <div className="mt-4 space-y-3">
-              <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-slate-950">
+              <div
+                ref={cameraContainerRef}
+                className="relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-slate-950"
+              >
                 <video
                   ref={videoRef}
                   autoPlay
@@ -369,14 +491,28 @@ export function PayerModal({
                   muted
                   className="h-full w-full object-cover"
                 />
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                  <div className="h-[68%] w-[86%] rounded-lg border-2 border-white/70 shadow-[0_0_0_9999px_rgba(15,23,42,0.45)]" />
+                {/* Exact MyKad 1.586:1 ISO ID-1 framing overlay */}
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center p-4">
+                  <div
+                    ref={guideFrameRef}
+                    className="relative aspect-[1.586/1] w-[88%] max-w-[440px] rounded-lg border-2 border-emerald-400/90 shadow-[0_0_0_9999px_rgba(15,23,42,0.58)]"
+                  >
+                    {/* Subtle zone hints so Amil holds MyKad upright & centered */}
+                    <div className="absolute left-[5%] top-[20%] h-[14%] w-[46%] rounded border border-dashed border-white/40" />
+                    <div className="absolute left-[5%] top-[44%] h-[42%] w-[56%] rounded border border-dashed border-white/35" />
+                    <div className="absolute right-[5%] top-[24%] h-[48%] w-[24%] rounded border border-dashed border-white/40 flex items-center justify-center">
+                      <span className="text-[10px] font-medium text-white/75">Foto</span>
+                    </div>
+                  </div>
+                  <p className="mt-2.5 rounded bg-slate-950/75 px-2.5 py-1 text-[11px] font-medium text-white">
+                    Selaraskan MyKad dalam bingkai hijau &amp; elakkan silau cahaya
+                  </p>
                 </div>
                 {ocrBusy && (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/80 text-white">
-                    <Loader2 className="h-8 w-8 animate-spin" />
+                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/85 text-white">
+                    <Loader2 className="h-8 w-8 animate-spin text-emerald-400" />
                     <p className="mt-3 text-sm font-semibold">Memproses Imej MyKad</p>
-                    <p className="mt-1 text-xs text-slate-300">{ocrStatus}</p>
+                    <p className="mt-1 px-4 text-center text-xs text-slate-300">{ocrStatus}</p>
                   </div>
                 )}
               </div>
@@ -399,6 +535,72 @@ export function PayerModal({
                   Ambil &amp; Imbas Sekarang
                 </button>
               </div>
+            </div>
+          )}
+
+          {/* Scan Result Summary & Rotate/Raw Text Controls */}
+          {lastOcrResult && !showCamera && (
+            <div className="mt-3 rounded-md border border-slate-200 bg-white p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <span className="inline-flex items-center gap-1 font-medium text-slate-700">
+                    {lastOcrResult.ic ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
+                    ) : (
+                      <AlertCircle className="h-3.5 w-3.5 text-amber-600" />
+                    )}
+                    No. KP
+                  </span>
+                  <span className="inline-flex items-center gap-1 font-medium text-slate-700">
+                    {lastOcrResult.name ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
+                    ) : (
+                      <AlertCircle className="h-3.5 w-3.5 text-amber-600" />
+                    )}
+                    Nama
+                  </span>
+                  <span className="inline-flex items-center gap-1 font-medium text-slate-700">
+                    {lastOcrResult.address ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
+                    ) : (
+                      <AlertCircle className="h-3.5 w-3.5 text-amber-600" />
+                    )}
+                    Alamat
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {lastOcrSource && (
+                    <button
+                      type="button"
+                      onClick={handleRotateAndRescan}
+                      disabled={ocrBusy}
+                      className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                    >
+                      <RotateCw className="h-3 w-3" />
+                      Pusing 90° &amp; Imbas Semula
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowRawOcr((prev) => !prev)}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 hover:text-slate-900"
+                  >
+                    Teks Mentah
+                    {showRawOcr ? (
+                      <ChevronUp className="h-3.5 w-3.5" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {showRawOcr && (
+                <pre className="mt-2.5 max-h-32 overflow-y-auto whitespace-pre-wrap rounded border border-slate-200 bg-slate-50 p-2.5 font-mono text-[11px] leading-relaxed text-slate-700">
+                  {lastOcrResult.rawText?.trim() || '(Tiada teks dikesan)'}
+                </pre>
+              )}
             </div>
           )}
         </div>
