@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import {
+  AMIL_ACCOUNT_HEADERS,
   COMMISSION_HEADERS,
   DEFAULT_APPS_SCRIPT_URL,
   PAYER_HEADERS,
@@ -47,6 +48,7 @@ export function SheetSetupGate({
   const [tabs, setTabs] = useState<SheetTabInfo[]>([]);
   const [commissionTab, setCommissionTab] = useState('');
   const [payerTab, setPayerTab] = useState('');
+  const [amilTab, setAmilTab] = useState('');
 
   const handleInspect = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,9 +72,13 @@ export function SheetSetupGate({
       const payerMatch =
         meta.tabs.find((t) => /pembayar|resit|payer|zakat/i.test(t.title))?.title ||
         (meta.tabs.length > 1 ? meta.tabs[1].title : '__CREATE_PAYER__');
+      const amilMatch =
+        meta.tabs.find((t) => /akaun|pengguna|user|login/i.test(t.title))?.title ||
+        '__CREATE_AMIL__';
 
       setCommissionTab(commMatch);
       setPayerTab(payerMatch);
+      setAmilTab(amilMatch);
       onNotify(
         'success',
         'Hamparan berjaya ditemui',
@@ -102,6 +108,7 @@ export function SheetSetupGate({
       let currentTabs = tabs;
       let resolvedComm = commissionTab;
       let resolvedPayer = payerTab;
+      let resolvedAmil = amilTab;
 
       if (resolvedComm === '__CREATE_COMM__') {
         resolvedComm = 'KOMISYEN_AMIL';
@@ -125,12 +132,24 @@ export function SheetSetupGate({
         );
       }
 
+      if (resolvedAmil === '__CREATE_AMIL__' || !resolvedAmil) {
+        resolvedAmil = 'AKAUN_AMIL';
+        currentTabs = await ensureTabExists(
+          inspectedId,
+          resolvedAmil,
+          AMIL_ACCOUNT_HEADERS,
+          currentTabs,
+          accessToken
+        );
+      }
+
       onConfigured(
         {
           spreadsheetId: inspectedId,
           spreadsheetTitle: inspectedTitle,
           commissionTabName: resolvedComm,
           payerTabName: resolvedPayer,
+          amilTabName: resolvedAmil,
           appsScriptUrl: initialConfig?.appsScriptUrl || DEFAULT_APPS_SCRIPT_URL,
           enableAppsScriptMirror: initialConfig?.enableAppsScriptMirror ?? false,
         },
@@ -161,7 +180,7 @@ export function SheetSetupGate({
       onNotify(
         'success',
         'Google Sheet baharu berjaya dicipta',
-        `Tab KOMISYEN_AMIL dan DATA_PEMBAYAR telah disediakan.`
+        'Tab KOMISYEN_AMIL, DATA_PEMBAYAR dan AKAUN_AMIL telah disediakan.'
       );
       onConfigured(
         {
@@ -169,6 +188,7 @@ export function SheetSetupGate({
           spreadsheetTitle: created.title,
           commissionTabName: 'KOMISYEN_AMIL',
           payerTabName: 'DATA_PEMBAYAR',
+          amilTabName: 'AKAUN_AMIL',
           appsScriptUrl: initialConfig?.appsScriptUrl || DEFAULT_APPS_SCRIPT_URL,
           enableAppsScriptMirror: initialConfig?.enableAppsScriptMirror ?? false,
         },
@@ -193,20 +213,19 @@ export function SheetSetupGate({
     <div className="mx-auto max-w-4xl py-6">
       <div className="mb-8">
         <p className="text-xs font-medium text-emerald-700">
-          Langkah Sambungan Pangkalan Data
+          Langkah Sambungan Pangkalan Data Pentadbir
         </p>
         <h2 className="mt-1.5 text-2xl font-bold tracking-tight text-slate-900">
           Sambungkan Google Sheet Rekod Amil
         </h2>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600">
-          Pilih untuk menyambung hamparan Google Sheets sedia ada bagi
-          mengakses data rekod amil yang tersimpan, atau cipta hamparan baharu
-          dengan struktur jadual komisyen dan resit digital yang lengkap.
+          Sambungkan hamparan Google Sheets sedia ada bagi mengakses keseluruhan
+          rekod kutipan dan mengurus akaun amil, atau cipta hamparan baharu yang
+          dilengkapi 3 tab piawai.
         </p>
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        {/* Option 1: Connect existing Google Sheet */}
         <div className="rounded-xl border border-slate-200 bg-white p-6 flex flex-col justify-between">
           <div>
             <div className="flex items-center gap-2.5">
@@ -272,7 +291,7 @@ export function SheetSetupGate({
                   <select
                     value={commissionTab}
                     onChange={(e) => setCommissionTab(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
                   >
                     {tabs.map((t) => (
                       <option key={t.sheetId} value={t.title}>
@@ -292,7 +311,7 @@ export function SheetSetupGate({
                   <select
                     value={payerTab}
                     onChange={(e) => setPayerTab(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
                   >
                     {tabs.map((t) => (
                       <option key={t.sheetId} value={t.title}>
@@ -301,6 +320,26 @@ export function SheetSetupGate({
                     ))}
                     <option value="__CREATE_PAYER__">
                       + Cipta tab baharu (DATA_PEMBAYAR)
+                    </option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Tab Pengesahan Akaun Amil
+                  </label>
+                  <select
+                    value={amilTab}
+                    onChange={(e) => setAmilTab(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  >
+                    {tabs.map((t) => (
+                      <option key={t.sheetId} value={t.title}>
+                        {t.title}
+                      </option>
+                    ))}
+                    <option value="__CREATE_AMIL__">
+                      + Cipta tab baharu (AKAUN_AMIL)
                     </option>
                   </select>
                 </div>
@@ -328,7 +367,6 @@ export function SheetSetupGate({
           </div>
         </div>
 
-        {/* Option 2: Create fresh structured Google Sheet */}
         <div className="rounded-xl border border-slate-200 bg-white p-6 flex flex-col justify-between">
           <div>
             <div className="flex items-center gap-2.5">
@@ -339,7 +377,7 @@ export function SheetSetupGate({
             </div>
             <p className="mt-2 text-xs leading-relaxed text-slate-600">
               Mulakan pangkalan data baharu terus di Google Drive anda lengkap
-              dengan dua tab piawai dan pengepala lajur sedia guna:
+              dengan tiga tab piawai:
             </p>
 
             <div className="mt-4 space-y-2 border-y border-slate-100 py-3.5 text-xs text-slate-700">
@@ -353,7 +391,13 @@ export function SheetSetupGate({
                 <span className="font-mono font-medium text-slate-900">
                   DATA_PEMBAYAR
                 </span>
-                <span className="text-slate-500">13 lajur pembayar &amp; status resit</span>
+                <span className="text-slate-500">13 lajur pembayar &amp; resit</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="font-mono font-medium text-slate-900">
+                  AKAUN_AMIL
+                </span>
+                <span className="text-slate-500">7 lajur akaun &amp; pengesahan amil</span>
               </div>
             </div>
 

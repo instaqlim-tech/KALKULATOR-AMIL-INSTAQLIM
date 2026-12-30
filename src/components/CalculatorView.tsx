@@ -3,29 +3,40 @@ import {
   Loader2,
   Plus,
   RefreshCw,
+  RotateCcw,
+  Search,
   Trash2,
   UserPlus,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  AMIL_RECENT_LIMIT,
   CONTRIBUTION_CATEGORIES,
   OFFICERS,
   PAYMENT_LOCATIONS,
 } from '../constants';
-import type { CommissionRecord } from '../types';
-import { formatDisplayDateTime, formatRM } from '../utils/formatters';
+import type { CommissionRecord, UserRole } from '../types';
+import {
+  formatDisplayDateTime,
+  formatRM,
+  isTimestampInDateRange,
+} from '../utils/formatters';
 import { exportCommissionLedgerPDF } from '../utils/pdfGenerator';
 
 interface CalculatorViewProps {
+  role: UserRole;
+  defaultOfficer?: string;
   records: CommissionRecord[];
   isLoading: boolean;
   onAddRecord: (record: Omit<CommissionRecord, 'rowIndex'>) => Promise<void>;
-  onRequestDelete: (record: CommissionRecord) => void;
+  onRequestDelete?: (record: CommissionRecord) => void;
   onOpenPayerModal: (amount: string, officer: string) => void;
   onRefresh: () => void;
 }
 
 export function CalculatorView({
+  role,
+  defaultOfficer = '',
   records,
   isLoading,
   onAddRecord,
@@ -33,7 +44,10 @@ export function CalculatorView({
   onOpenPayerModal,
   onRefresh,
 }: CalculatorViewProps) {
-  const [picName, setPicName] = useState('');
+  const isAdmin = role === 'admin';
+
+  // Entry form state
+  const [picName, setPicName] = useState(defaultOfficer);
   const [categoryId, setCategoryId] = useState('');
   const [location, setLocation] = useState('');
   const [customPercent, setCustomPercent] = useState('12.5');
@@ -43,6 +57,20 @@ export function CalculatorView({
   const [isAdditionalData, setIsAdditionalData] = useState(false);
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Admin full-data search & filter state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [officerFilter, setOfficerFilter] = useState('ALL');
+  const [locationFilter, setLocationFilter] = useState('ALL');
+  const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+
+  useEffect(() => {
+    if (defaultOfficer && !picName) {
+      setPicName(defaultOfficer);
+    }
+  }, [defaultOfficer, picName]);
 
   const selectedCategory = useMemo(
     () => CONTRIBUTION_CATEGORIES.find((c) => c.id === categoryId) || null,
@@ -85,8 +113,85 @@ export function CalculatorView({
     isAdditionalData,
   ]);
 
+  // Distinct category labels present in records for admin filter
+  const availableCategories = useMemo(() => {
+    const set = new Set<string>();
+    records.forEach((r) => {
+      if (r.category.trim()) set.add(r.category.trim());
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [records]);
+
+  const sortedRecords = useMemo(
+    () => [...records].sort((a, b) => b.rowIndex - a.rowIndex),
+    [records]
+  );
+
+  // Amil sees strictly latest 20 records; Admin sees all records with search + multi-filter
+  const displayedRecords = useMemo(() => {
+    if (!isAdmin) {
+      return sortedRecords.slice(0, AMIL_RECENT_LIMIT);
+    }
+
+    const q = searchQuery.trim().toLowerCase();
+    return sortedRecords.filter((r) => {
+      if (officerFilter !== 'ALL' && r.picName !== officerFilter) return false;
+      if (locationFilter !== 'ALL' && r.location !== locationFilter) return false;
+      if (categoryFilter !== 'ALL' && r.category !== categoryFilter) return false;
+      if (!isTimestampInDateRange(r.timestamp, dateFrom, dateTo)) return false;
+      if (q) {
+        const hay =
+          `${r.picName} ${r.category} ${r.location} ${r.notes} ${r.timestamp}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [
+    isAdmin,
+    sortedRecords,
+    searchQuery,
+    officerFilter,
+    locationFilter,
+    categoryFilter,
+    dateFrom,
+    dateTo,
+  ]);
+
+  const hasActiveFilters =
+    isAdmin &&
+    (searchQuery.trim() !== '' ||
+      officerFilter !== 'ALL' ||
+      locationFilter !== 'ALL' ||
+      categoryFilter !== 'ALL' ||
+      dateFrom !== '' ||
+      dateTo !== '');
+
+  const filterSummaryText = useMemo(() => {
+    if (!isAdmin) {
+      return `Paparan Amil (${AMIL_RECENT_LIMIT} Rekod Terkini)`;
+    }
+    const parts: string[] = [];
+    if (officerFilter !== 'ALL') parts.push(`Pegawai: ${officerFilter}`);
+    if (locationFilter !== 'ALL') parts.push(`Lokasi: ${locationFilter}`);
+    if (categoryFilter !== 'ALL') parts.push(`Kategori: ${categoryFilter}`);
+    if (dateFrom || dateTo) {
+      parts.push(`Tarikh: ${dateFrom || 'Awal'} hingga ${dateTo || 'Terkini'}`);
+    }
+    if (searchQuery.trim()) parts.push(`Carian: "${searchQuery.trim()}"`);
+    return parts.length > 0 ? parts.join(' | ') : 'Semua Rekod Google Sheets';
+  }, [
+    isAdmin,
+    officerFilter,
+    locationFilter,
+    categoryFilter,
+    dateFrom,
+    dateTo,
+    searchQuery,
+  ]);
+
+  // KPIs reflect filtered dataset for Admin, or the 20 latest records for Amil
   const totals = useMemo(() => {
-    return records.reduce(
+    return displayedRecords.reduce(
       (acc, r) => ({
         kutipan: acc.kutipan + r.amount,
         komisyen: acc.komisyen + r.totalCommission,
@@ -94,7 +199,16 @@ export function CalculatorView({
       }),
       { kutipan: 0, komisyen: 0, resit: 0 }
     );
-  }, [records]);
+  }, [displayedRecords]);
+
+  const resetFilters = () => {
+    setSearchQuery('');
+    setOfficerFilter('ALL');
+    setLocationFilter('ALL');
+    setCategoryFilter('ALL');
+    setDateFrom('');
+    setDateTo('');
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -127,30 +241,33 @@ export function CalculatorView({
     }
   };
 
-  const recentRecords = useMemo(
-    () => [...records].sort((a, b) => b.rowIndex - a.rowIndex).slice(0, 20),
-    [records]
-  );
-
   return (
     <div className="space-y-6">
       {/* Top KPI Row */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <p className="text-xs font-medium text-slate-500">
-            Jumlah Kutipan Keseluruhan
+            {hasActiveFilters
+              ? 'Jumlah Kutipan (Data Ditapis)'
+              : isAdmin
+              ? 'Jumlah Kutipan Keseluruhan'
+              : `Jumlah Kutipan (${AMIL_RECENT_LIMIT} Rekod Terkini)`}
           </p>
           <p className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
             {formatRM(totals.kutipan)}
           </p>
           <p className="mt-1 text-xs text-slate-500 tabular-nums">
-            {records.length} rekod dalam Google Sheets
+            {isAdmin
+              ? `${displayedRecords.length} daripada ${records.length} rekod dalam Google Sheets`
+              : `${displayedRecords.length} rekod terkini dipaparkan (had ${AMIL_RECENT_LIMIT})`}
           </p>
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <p className="text-xs font-medium text-slate-500">
-            Jumlah Komisyen &amp; Upah Amil
+            {hasActiveFilters
+              ? 'Komisyen & Upah (Data Ditapis)'
+              : 'Jumlah Komisyen & Upah Amil'}
           </p>
           <p className="mt-2 font-mono text-2xl font-semibold text-emerald-700 tabular-nums">
             {formatRM(totals.komisyen)}
@@ -183,7 +300,7 @@ export function CalculatorView({
                 Tambah Rekod Sumbangan
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
-                Disimpan terus ke tab Google Sheets anda
+                Disimpan terus ke Google Sheets rasmi YPJN - INSTAQLIM
               </p>
             </div>
             <button
@@ -214,6 +331,12 @@ export function CalculatorView({
                 <option value="" disabled>
                   -- Pilih Pegawai --
                 </option>
+                {defaultOfficer &&
+                  !OFFICERS.includes(
+                    defaultOfficer as (typeof OFFICERS)[number]
+                  ) && (
+                    <option value={defaultOfficer}>{defaultOfficer}</option>
+                  )}
                 {OFFICERS.map((officer) => (
                   <option key={officer} value={officer}>
                     {officer}
@@ -437,7 +560,7 @@ export function CalculatorView({
           </form>
         </div>
 
-        {/* Right: Recent Live Entries Table */}
+        {/* Right: Collection Records Table (Admin = ALL data + search/filter + filtered PDF; Amil = 20 latest) */}
         <div className="rounded-xl border border-slate-200 bg-white lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
             <div>
@@ -445,7 +568,9 @@ export function CalculatorView({
                 Rekod Kutipan Terkini
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
-                Memaparkan sehingga 20 rekod terbaru terus daripada Google Sheets
+                {isAdmin
+                  ? `Paparan Pentadbir · Keseluruhan ${records.length} rekod Google Sheets (${displayedRecords.length} dipaparkan)`
+                  : `Paparan Amil · Had ${AMIL_RECENT_LIMIT} rekod kutipan terkini`}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -463,16 +588,119 @@ export function CalculatorView({
               <button
                 type="button"
                 onClick={() =>
-                  exportCommissionLedgerPDF(records, 'Semua Rekod Kutipan')
+                  exportCommissionLedgerPDF(displayedRecords, filterSummaryText)
                 }
-                disabled={records.length === 0}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
+                disabled={displayedRecords.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-800 disabled:opacity-50 whitespace-nowrap shrink-0"
               >
                 <Download className="h-3.5 w-3.5" />
-                Eksport PDF
+                {hasActiveFilters
+                  ? `Eksport PDF (${displayedRecords.length})`
+                  : 'Eksport PDF'}
               </button>
             </div>
           </div>
+
+          {/* Admin Full-Data Search & Filter Panel */}
+          {isAdmin && (
+            <div className="border-b border-slate-200 bg-slate-50/70 px-5 py-4 space-y-3">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+                <div className="relative sm:col-span-6">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Cari pegawai, kategori, lokasi atau catatan..."
+                    className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-emerald-700 focus:outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <select
+                    value={officerFilter}
+                    onChange={(e) => setOfficerFilter(e.target.value)}
+                    aria-label="Tapis mengikut Pegawai"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-emerald-700 focus:outline-none"
+                  >
+                    <option value="ALL">Semua Pegawai</option>
+                    {OFFICERS.map((o) => (
+                      <option key={o} value={o}>
+                        {o}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-3">
+                  <select
+                    value={locationFilter}
+                    onChange={(e) => setLocationFilter(e.target.value)}
+                    aria-label="Tapis mengikut Lokasi"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-emerald-700 focus:outline-none"
+                  >
+                    <option value="ALL">Semua Lokasi</option>
+                    {PAYMENT_LOCATIONS.map((l) => (
+                      <option key={l.value} value={l.value}>
+                        {l.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12 items-end">
+                <div className="sm:col-span-4">
+                  <label className="block text-[11px] font-medium text-slate-500">
+                    Kategori / Kadar
+                  </label>
+                  <select
+                    value={categoryFilter}
+                    onChange={(e) => setCategoryFilter(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-emerald-700 focus:outline-none"
+                  >
+                    <option value="ALL">Semua Kategori</option>
+                    {availableCategories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="block text-[11px] font-medium text-slate-500">
+                    Tarikh Dari
+                  </label>
+                  <input
+                    type="date"
+                    value={dateFrom}
+                    onChange={(e) => setDateFrom(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-emerald-700 focus:outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="block text-[11px] font-medium text-slate-500">
+                    Tarikh Hingga
+                  </label>
+                  <input
+                    type="date"
+                    value={dateTo}
+                    onChange={(e) => setDateTo(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-emerald-700 focus:outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-2 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    disabled={!hasActiveFilters}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:opacity-40 whitespace-nowrap"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Reset
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
           {isLoading && records.length === 0 ? (
             <div className="divide-y divide-slate-100 p-6">
@@ -486,30 +714,35 @@ export function CalculatorView({
                 </div>
               ))}
             </div>
-          ) : recentRecords.length === 0 ? (
+          ) : displayedRecords.length === 0 ? (
             <div className="px-6 py-14 text-center">
               <p className="text-sm font-medium text-slate-700">
-                Tiada rekod kutipan lagi dalam tab ini.
+                {hasActiveFilters
+                  ? 'Tiada rekod kutipan yang sepadan dengan tapisan anda.'
+                  : 'Tiada rekod kutipan lagi dalam paparan ini.'}
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                Lengkapkan borang di sebelah kiri untuk menyimpan rekod kutipan
-                pertama anda ke Google Sheets.
+                {hasActiveFilters
+                  ? 'Cuba ubah julat tarikh, pegawai atau kata kunci carian anda.'
+                  : 'Lengkapkan borang di sebelah kiri untuk menyimpan rekod kutipan baharu.'}
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto max-h-[680px] overflow-y-auto">
               <table className="w-full text-left text-sm">
-                <thead>
+                <thead className="sticky top-0 z-10">
                   <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                     <th className="px-5 py-3">Pegawai &amp; Butiran</th>
                     <th className="px-4 py-3">Lokasi</th>
                     <th className="px-4 py-3 text-right">Kutipan</th>
                     <th className="px-4 py-3 text-right">Komisyen</th>
-                    <th className="px-4 py-3 text-right">Tindakan</th>
+                    {isAdmin && onRequestDelete && (
+                      <th className="px-4 py-3 text-right">Tindakan</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {recentRecords.map((entry) => (
+                  {displayedRecords.map((entry) => (
                     <tr
                       key={`${entry.rowIndex}-${entry.timestamp}`}
                       className="transition-colors hover:bg-slate-50/70"
@@ -532,7 +765,9 @@ export function CalculatorView({
                           {entry.timestamp && (
                             <>
                               <span aria-hidden="true"> · </span>
-                              <span>{formatDisplayDateTime(entry.timestamp)}</span>
+                              <span className="tabular-nums">
+                                {formatDisplayDateTime(entry.timestamp)}
+                              </span>
                             </>
                           )}
                         </div>
@@ -551,16 +786,18 @@ export function CalculatorView({
                       <td className="px-4 py-3.5 text-right font-mono text-xs font-semibold text-emerald-700 tabular-nums whitespace-nowrap">
                         {formatRM(entry.totalCommission)}
                       </td>
-                      <td className="px-4 py-3.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => onRequestDelete(entry)}
-                          title="Padam baris daripada Google Sheets"
-                          className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </td>
+                      {isAdmin && onRequestDelete && (
+                        <td className="px-4 py-3.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => onRequestDelete(entry)}
+                            title="Padam baris daripada Google Sheets"
+                            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

@@ -1,3 +1,6 @@
+export const ADMIN_EMAIL = 'ideahead1430@gmail.com';
+export const AMIL_RECENT_LIMIT = 20;
+
 export const DEFAULT_APPS_SCRIPT_URL =
   'https://script.google.com/macros/s/AKfycbwQopR_rxaYtzFlKIs9tdYvgxdX3gZTdmdwXJ3-UDdprkRNzcOlKBTuR4VzaoKm4EvS/exec';
 
@@ -143,10 +146,28 @@ export const PAYER_HEADERS = [
   'Catatan Pengesahan',
 ];
 
+export const AMIL_ACCOUNT_HEADERS = [
+  'Username',
+  'Nama Pegawai / Amil',
+  'Salt',
+  'Hash Kata Laluan',
+  'Status Akaun',
+  'Tarikh Daftar',
+  'Disahkan Oleh',
+];
+
 export const RECEIPT_STATUSES = [
   'Notifikasi Dijana',
   'Disahkan',
   'Dibatalkan',
 ] as const;
 
-export const STORAGE_KEY_CONFIG = 'amil_instaqlim_sheet_config_v1';
+export const AMIL_ACCOUNT_STATUSES = [
+  'Menunggu Pengesahan',
+  'Disahkan',
+  'Digantung',
+] as const;
+
+export const STORAGE_KEY_CONFIG = 'amil_instaqlim_sheet_config_v2';
+export const STORAGE_KEY_AMIL_DIRECTORY = 'amil_instaqlim_directory_cache_v1';
+export const STORAGE_KEY_AMIL_RECENT_CACHE = 'amil_instaqlim_recent_cache_v1';

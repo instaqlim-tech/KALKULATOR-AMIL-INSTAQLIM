@@ -1,4 +1,7 @@
 import {
+  Check,
+  Code2,
+  Copy,
   ExternalLink,
   FileSpreadsheet,
   FolderPlus,
@@ -8,7 +11,12 @@ import {
   Save,
 } from 'lucide-react';
 import { useState } from 'react';
-import { COMMISSION_HEADERS, PAYER_HEADERS } from '../constants';
+import {
+  AMIL_ACCOUNT_HEADERS,
+  COMMISSION_HEADERS,
+  PAYER_HEADERS,
+} from '../constants';
+import { APPS_SCRIPT_BRIDGE_CODE } from '../services/amilBridge';
 import {
   createAmilSpreadsheet,
   ensureTabExists,
@@ -45,6 +53,7 @@ export function SettingsView({
   const [sheetTitle, setSheetTitle] = useState(config.spreadsheetTitle);
   const [commissionTab, setCommissionTab] = useState(config.commissionTabName);
   const [payerTab, setPayerTab] = useState(config.payerTabName);
+  const [amilTab, setAmilTab] = useState(config.amilTabName || 'AKAUN_AMIL');
   const [appsScriptUrl, setAppsScriptUrl] = useState(config.appsScriptUrl);
   const [enableMirror, setEnableMirror] = useState(
     config.enableAppsScriptMirror
@@ -52,6 +61,7 @@ export function SettingsView({
   const [isChecking, setIsChecking] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
 
   const handleInspectSheet = async () => {
     const id = extractSpreadsheetId(sheetInput);
@@ -71,6 +81,15 @@ export function SettingsView({
         }
         if (!meta.tabs.some((t) => t.title === payerTab)) {
           setPayerTab(meta.tabs[1]?.title || meta.tabs[0].title);
+        }
+        const matchedAmil = meta.tabs.find((t) =>
+          t.title.toLowerCase().includes('amil') &&
+          t.title.toLowerCase().includes('akaun')
+        );
+        if (matchedAmil) {
+          setAmilTab(matchedAmil.title);
+        } else if (!meta.tabs.some((t) => t.title === amilTab)) {
+          setAmilTab('__CREATE_AMIL__');
         }
       }
       onNotify(
@@ -102,6 +121,7 @@ export function SettingsView({
       let currentTabs = availableTabs;
       let nextComm = commissionTab;
       let nextPayer = payerTab;
+      let nextAmil = amilTab;
 
       if (nextComm === '__CREATE_COMM__') {
         nextComm = 'KOMISYEN_AMIL';
@@ -123,6 +143,21 @@ export function SettingsView({
           accessToken
         );
       }
+      if (nextAmil === '__CREATE_AMIL__' || !nextAmil) {
+        nextAmil = 'AKAUN_AMIL';
+        currentTabs = await ensureTabExists(
+          id,
+          nextAmil,
+          AMIL_ACCOUNT_HEADERS,
+          currentTabs,
+          accessToken
+        );
+      }
+
+      setAvailableTabs(currentTabs);
+      setCommissionTab(nextComm);
+      setPayerTab(nextPayer);
+      setAmilTab(nextAmil);
 
       onSaveConfig(
         {
@@ -130,6 +165,7 @@ export function SettingsView({
           spreadsheetTitle: sheetTitle,
           commissionTabName: nextComm,
           payerTabName: nextPayer,
+          amilTabName: nextAmil,
           appsScriptUrl: appsScriptUrl.trim(),
           enableAppsScriptMirror: enableMirror,
         },
@@ -160,12 +196,14 @@ export function SettingsView({
       setAvailableTabs(created.tabs);
       setCommissionTab('KOMISYEN_AMIL');
       setPayerTab('DATA_PEMBAYAR');
+      setAmilTab('AKAUN_AMIL');
       onSaveConfig(
         {
           spreadsheetId: created.spreadsheetId,
           spreadsheetTitle: created.title,
           commissionTabName: 'KOMISYEN_AMIL',
           payerTabName: 'DATA_PEMBAYAR',
+          amilTabName: 'AKAUN_AMIL',
           appsScriptUrl: appsScriptUrl.trim(),
           enableAppsScriptMirror: enableMirror,
         },
@@ -188,6 +226,21 @@ export function SettingsView({
       );
     } finally {
       setIsCreating(false);
+    }
+  };
+
+  const handleCopyBridgeCode = async () => {
+    try {
+      await navigator.clipboard.writeText(APPS_SCRIPT_BRIDGE_CODE);
+      setCopiedCode(true);
+      onNotify(
+        'success',
+        'Kod Apps Script (Code.gs) berjaya disalin',
+        'Tampal ke Extensions → Apps Script pada Google Sheet anda dan klik Deploy.'
+      );
+      setTimeout(() => setCopiedCode(false), 2500);
+    } catch {
+      onNotify('error', 'Gagal menyalin kod ke papan keratan');
     }
   };
 
@@ -245,7 +298,7 @@ export function SettingsView({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div>
             <label className="block text-xs font-semibold text-slate-700">
               Tab Komisyen Amil
@@ -268,7 +321,7 @@ export function SettingsView({
 
           <div>
             <label className="block text-xs font-semibold text-slate-700">
-              Tab Data Pembayar &amp; Resit
+              Tab Data Pembayar
             </label>
             <select
               value={payerTab}
@@ -285,11 +338,46 @@ export function SettingsView({
               </option>
             </select>
           </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700">
+              Tab Akaun Amil
+            </label>
+            <select
+              value={amilTab}
+              onChange={(e) => setAmilTab(e.target.value)}
+              className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+            >
+              {availableTabs.map((t) => (
+                <option key={t.sheetId} value={t.title}>
+                  {t.title}
+                </option>
+              ))}
+              <option value="__CREATE_AMIL__">+ Cipta tab AKAUN_AMIL</option>
+            </select>
+          </div>
         </div>
 
-        {/* Optional Apps Script Legacy Mirror */}
+        {/* Apps Script Bridge URL (Used for cross-device Amil login & optional Admin mirror) */}
         <div className="border-t border-slate-200 pt-5 space-y-3">
-          <label className="flex cursor-pointer items-start gap-2.5">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700">
+              URL Google Apps Script Web App (Jambatan Akses Amil)
+            </label>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Digunakan untuk membolehkan amil log masuk dan menghantar rekod
+              daripada mana-mana telefon atau pelayar tanpa log masuk Google.
+            </p>
+            <input
+              type="url"
+              value={appsScriptUrl}
+              onChange={(e) => setAppsScriptUrl(e.target.value)}
+              placeholder="https://script.google.com/macros/s/.../exec"
+              className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-900 focus:border-emerald-700 focus:outline-none"
+            />
+          </div>
+
+          <label className="flex cursor-pointer items-start gap-2.5 pt-1">
             <input
               type="checkbox"
               checked={enableMirror}
@@ -298,28 +386,14 @@ export function SettingsView({
             />
             <div>
               <span className="block text-xs font-semibold text-slate-900">
-                Aktifkan Penghantaran Cerminan Apps Script (Pilihan)
+                Aktifkan Penghantaran Cerminan Apps Script untuk Rekod Pentadbir
               </span>
               <span className="block text-xs text-slate-500">
-                Turut menghantar salinan rekod baharu dan muat naik lampiran bukti
-                ke URL Google Apps Script asal anda.
+                Turut menghantar salinan rekod baharu dan muat naik lampiran
+                bukti pentadbir ke URL Apps Script di atas.
               </span>
             </div>
           </label>
-
-          {enableMirror && (
-            <div>
-              <label className="block text-xs font-semibold text-slate-700">
-                URL Google Apps Script Web App
-              </label>
-              <input
-                type="url"
-                value={appsScriptUrl}
-                onChange={(e) => setAppsScriptUrl(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-900"
-              />
-            </div>
-          )}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-5">
@@ -352,16 +426,60 @@ export function SettingsView({
         </div>
       </form>
 
+      {/* Apps Script v2.0 Bridge Setup Card */}
+      <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <Code2 className="mt-0.5 h-5 w-5 text-emerald-700 shrink-0" />
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">
+                Skrip Jambatan Akses Amil Merentas Peranti (Code.gs v2.0)
+              </h3>
+              <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
+                Tampal kod ini ke <strong>Extensions → Apps Script</strong> pada
+                Google Sheet anda, kemudian klik{' '}
+                <strong>Deploy → New deployment → Web app</strong> (Execute as:{' '}
+                <em>Me</em>, Who has access: <em>Anyone</em>) dan tampal URL Web
+                App di atas supaya semua amil dilantik boleh log masuk dari
+                peranti masing-masing.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleCopyBridgeCode}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+          >
+            {copiedCode ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-emerald-700" />
+                Disalin
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5" />
+                Salin Code.gs
+              </>
+            )}
+          </button>
+        </div>
+
+        <pre className="max-h-56 overflow-auto rounded-lg border border-slate-200 bg-slate-900 p-4 font-mono text-[11px] leading-relaxed text-slate-100">
+          {APPS_SCRIPT_BRIDGE_CODE}
+        </pre>
+      </div>
+
       {/* Account Card */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-6">
         <div>
           <p className="text-xs font-medium text-slate-500">
-            Akaun Google Disambungkan
+            Akaun Google Pentadbir Disambungkan
           </p>
           <p className="mt-1 text-sm font-semibold text-slate-900">
             {userName || userEmail}
           </p>
-          <p className="text-xs text-slate-500">{userEmail}</p>
+          <p className="font-mono text-xs text-slate-500">{userEmail}</p>
         </div>
         <button
           type="button"
@@ -369,7 +487,7 @@ export function SettingsView({
           className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100 whitespace-nowrap"
         >
           <LogOut className="h-3.5 w-3.5" />
-          Log Keluar Akaun
+          Log Keluar Pentadbir
         </button>
       </div>
     </div>

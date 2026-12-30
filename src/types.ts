@@ -1,6 +1,36 @@
-export type NavSection = 'calculator' | 'admin' | 'analytics' | 'receipts' | 'settings';
+export type UserRole = 'admin' | 'amil';
+
+export type NavSection =
+  | 'calculator'
+  | 'admin'
+  | 'amil_accounts'
+  | 'analytics'
+  | 'receipts'
+  | 'settings';
 
 export type ReceiptStatus = 'Notifikasi Dijana' | 'Disahkan' | 'Dibatalkan';
+
+export type AmilAccountStatus = 'Menunggu Pengesahan' | 'Disahkan' | 'Digantung';
+
+export interface AmilAccount {
+  /** 1-based row number in Google Sheet (0 when sourced from Apps Script without rowIndex) */
+  rowIndex: number;
+  username: string;
+  picName: string;
+  salt: string;
+  passwordHash: string;
+  status: AmilAccountStatus;
+  createdAt: string;
+  verifiedBy: string;
+}
+
+export interface AmilSession {
+  username: string;
+  picName: string;
+  status: AmilAccountStatus;
+  verifiedBy: string;
+  source: 'apps_script' | 'synced_cache';
+}
 
 export interface CommissionRecord {
   /** 1-based row number in Google Sheet (row 1 is header, data starts at row 2) */
@@ -48,6 +78,7 @@ export interface SpreadsheetConfig {
   spreadsheetTitle: string;
   commissionTabName: string;
   payerTabName: string;
+  amilTabName: string;
   appsScriptUrl: string;
   enableAppsScriptMirror: boolean;
 }

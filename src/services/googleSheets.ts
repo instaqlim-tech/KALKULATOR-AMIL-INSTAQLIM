@@ -1,9 +1,12 @@
 import {
+  AMIL_ACCOUNT_HEADERS,
   COMMISSION_HEADERS,
-  PAYER_HEADERS,
   DEFAULT_PAYER_EMAIL,
+  PAYER_HEADERS,
 } from '../constants';
 import type {
+  AmilAccount,
+  AmilAccountStatus,
   CommissionRecord,
   PayerReceiptRecord,
   ReceiptStatus,
@@ -33,7 +36,11 @@ function escapeSheetTitle(title: string): string {
   return `'${title.replace(/'/g, "''")}'`;
 }
 
-async function sheetsFetch(url: string, accessToken: string, options: RequestInit = {}) {
+async function sheetsFetch(
+  url: string,
+  accessToken: string,
+  options: RequestInit = {}
+) {
   const res = await fetch(url, {
     ...options,
     headers: {
@@ -108,13 +115,13 @@ export async function createAmilSpreadsheet(
       sheets: [
         { properties: { title: 'KOMISYEN_AMIL' } },
         { properties: { title: 'DATA_PEMBAYAR' } },
+        { properties: { title: 'AKAUN_AMIL' } },
       ],
     }),
   });
 
   const spreadsheetId: string = created.spreadsheetId;
 
-  // Populate clean header rows in both tabs
   await sheetsFetch(
     `${SHEETS_API_BASE}/${encodeURIComponent(spreadsheetId)}/values:batchUpdate`,
     accessToken,
@@ -130,6 +137,10 @@ export async function createAmilSpreadsheet(
           {
             range: `${escapeSheetTitle('DATA_PEMBAYAR')}!A1:M1`,
             values: [PAYER_HEADERS],
+          },
+          {
+            range: `${escapeSheetTitle('AKAUN_AMIL')}!A1:G1`,
+            values: [AMIL_ACCOUNT_HEADERS],
           },
         ],
       }),
@@ -164,7 +175,9 @@ export async function ensureTabExists(
       }
     );
     await sheetsFetch(
-      `${SHEETS_API_BASE}/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(
+      `${SHEETS_API_BASE}/${encodeURIComponent(
+        spreadsheetId
+      )}/values/${encodeURIComponent(
         `${escapeSheetTitle(tabName)}!A1`
       )}?valueInputOption=USER_ENTERED`,
       accessToken,
@@ -191,7 +204,11 @@ function normalizeHeader(h: string): string {
   return h.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
-function findColIndex(headers: string[], candidates: string[], fallback: number): number {
+function findColIndex(
+  headers: string[],
+  candidates: string[],
+  fallback: number
+): number {
   const normalized = headers.map(normalizeHeader);
   for (const cand of candidates) {
     const idx = normalized.findIndex((h) => h.includes(cand));
@@ -206,7 +223,7 @@ export async function fetchCommissionRecords(
   accessToken: string
 ): Promise<{ records: CommissionRecord[]; rawHeaders: string[] }> {
   if (!tabName) return { records: [], rawHeaders: [] };
-  const range = encodeURIComponent(`${escapeSheetTitle(tabName)}!A1:Z2000`);
+  const range = encodeURIComponent(`${escapeSheetTitle(tabName)}!A1:Z5000`);
   const data = await sheetsFetch(
     `${SHEETS_API_BASE}/${encodeURIComponent(spreadsheetId)}/values/${range}`,
     accessToken
@@ -269,7 +286,7 @@ export async function fetchPayerReceiptRecords(
   accessToken: string
 ): Promise<{ records: PayerReceiptRecord[]; rawHeaders: string[] }> {
   if (!tabName) return { records: [], rawHeaders: [] };
-  const range = encodeURIComponent(`${escapeSheetTitle(tabName)}!A1:Z2000`);
+  const range = encodeURIComponent(`${escapeSheetTitle(tabName)}!A1:Z5000`);
   const data = await sheetsFetch(
     `${SHEETS_API_BASE}/${encodeURIComponent(spreadsheetId)}/values/${range}`,
     accessToken
@@ -331,7 +348,54 @@ export async function fetchPayerReceiptRecords(
   return { records, rawHeaders: headers };
 }
 
-function commissionToRow(record: Omit<CommissionRecord, 'rowIndex'>): (string | number)[] {
+export async function fetchAmilAccounts(
+  spreadsheetId: string,
+  tabName: string,
+  accessToken: string
+): Promise<AmilAccount[]> {
+  if (!tabName) return [];
+  const range = encodeURIComponent(`${escapeSheetTitle(tabName)}!A1:G500`);
+  const data = await sheetsFetch(
+    `${SHEETS_API_BASE}/${encodeURIComponent(spreadsheetId)}/values/${range}`,
+    accessToken
+  );
+
+  const values: string[][] = data.values || [];
+  if (values.length <= 1) return [];
+
+  const validStatuses: AmilAccountStatus[] = [
+    'Menunggu Pengesahan',
+    'Disahkan',
+    'Digantung',
+  ];
+
+  const accounts: AmilAccount[] = [];
+  for (let i = 1; i < values.length; i++) {
+    const row = values[i];
+    if (!row || !String(row[0] || '').trim()) continue;
+    const rawStatus = String(row[4] || '').trim() as AmilAccountStatus;
+    const status: AmilAccountStatus = validStatuses.includes(rawStatus)
+      ? rawStatus
+      : 'Menunggu Pengesahan';
+
+    accounts.push({
+      rowIndex: i + 1,
+      username: String(row[0] || '').trim().toLowerCase(),
+      picName: String(row[1] || '').trim(),
+      salt: String(row[2] || '').trim(),
+      passwordHash: String(row[3] || '').trim(),
+      status,
+      createdAt: String(row[5] || ''),
+      verifiedBy: String(row[6] || ''),
+    });
+  }
+
+  return accounts;
+}
+
+function commissionToRow(
+  record: Omit<CommissionRecord, 'rowIndex'>
+): (string | number)[] {
   return [
     record.timestamp,
     record.picName,
@@ -347,7 +411,9 @@ function commissionToRow(record: Omit<CommissionRecord, 'rowIndex'>): (string | 
   ];
 }
 
-function payerToRow(record: Omit<PayerReceiptRecord, 'rowIndex'>): (string | number)[] {
+function payerToRow(
+  record: Omit<PayerReceiptRecord, 'rowIndex'>
+): (string | number)[] {
   return [
     record.receiptNo,
     record.timestamp,
@@ -362,6 +428,18 @@ function payerToRow(record: Omit<PayerReceiptRecord, 'rowIndex'>): (string | num
     record.namaFail,
     record.status,
     record.catatanPengesahan,
+  ];
+}
+
+function amilAccountToRow(account: Omit<AmilAccount, 'rowIndex'>): string[] {
+  return [
+    account.username.trim().toLowerCase(),
+    account.picName,
+    account.salt,
+    account.passwordHash,
+    account.status,
+    account.createdAt,
+    account.verifiedBy,
   ];
 }
 
@@ -453,13 +531,56 @@ export async function updatePayerReceiptRecord(
   );
 }
 
+export async function appendAmilAccount(
+  spreadsheetId: string,
+  tabName: string,
+  account: Omit<AmilAccount, 'rowIndex'>,
+  accessToken: string
+): Promise<void> {
+  const range = encodeURIComponent(`${escapeSheetTitle(tabName)}!A:G`);
+  await sheetsFetch(
+    `${SHEETS_API_BASE}/${encodeURIComponent(
+      spreadsheetId
+    )}/values/${range}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+    accessToken,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        values: [amilAccountToRow(account)],
+      }),
+    }
+  );
+}
+
+export async function updateAmilAccount(
+  spreadsheetId: string,
+  tabName: string,
+  account: AmilAccount,
+  accessToken: string
+): Promise<void> {
+  const range = encodeURIComponent(
+    `${escapeSheetTitle(tabName)}!A${account.rowIndex}:G${account.rowIndex}`
+  );
+  await sheetsFetch(
+    `${SHEETS_API_BASE}/${encodeURIComponent(
+      spreadsheetId
+    )}/values/${range}?valueInputOption=USER_ENTERED`,
+    accessToken,
+    {
+      method: 'PUT',
+      body: JSON.stringify({
+        values: [amilAccountToRow(account)],
+      }),
+    }
+  );
+}
+
 export async function deleteSheetRow(
   spreadsheetId: string,
   sheetId: number,
   rowIndex: number,
   accessToken: string
 ): Promise<void> {
-  // Google Sheets deleteDimension uses 0-based inclusive startIndex, exclusive endIndex
   const startIndex = rowIndex - 1;
   await sheetsFetch(
     `${SHEETS_API_BASE}/${encodeURIComponent(spreadsheetId)}:batchUpdate`,

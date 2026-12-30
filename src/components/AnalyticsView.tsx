@@ -1,4 +1,4 @@
-import { Download, RefreshCw } from 'lucide-react';
+import { Download, RefreshCw, RotateCcw } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   Area,
@@ -14,12 +14,18 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { OFFICERS } from '../constants';
-import type { CommissionRecord, PayerReceiptRecord } from '../types';
-import { formatRM, formatShortRM, toDateBucket } from '../utils/formatters';
+import { AMIL_RECENT_LIMIT, OFFICERS, PAYMENT_LOCATIONS } from '../constants';
+import type { CommissionRecord, PayerReceiptRecord, UserRole } from '../types';
+import {
+  formatRM,
+  formatShortRM,
+  isTimestampInDateRange,
+  toDateBucket,
+} from '../utils/formatters';
 import { exportAnalyticsReportPDF } from '../utils/pdfGenerator';
 
 interface AnalyticsViewProps {
+  role: UserRole;
   commissions: CommissionRecord[];
   payers: PayerReceiptRecord[];
   isLoading: boolean;
@@ -39,29 +45,67 @@ const CHART_COLORS = [
 ];
 
 export function AnalyticsView({
+  role,
   commissions,
   payers,
   isLoading,
   onRefresh,
   onGoToCalculator,
 }: AnalyticsViewProps) {
+  const isAdmin = role === 'admin';
   const [officerFilter, setOfficerFilter] = useState('ALL');
+  const [locationFilter, setLocationFilter] = useState('ALL');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+
+  const scopedCommissions = useMemo(() => {
+    const sorted = [...commissions].sort((a, b) => b.rowIndex - a.rowIndex);
+    return isAdmin ? sorted : sorted.slice(0, AMIL_RECENT_LIMIT);
+  }, [commissions, isAdmin]);
+
+  const scopedPayers = useMemo(() => {
+    const sorted = [...payers].sort((a, b) => b.rowIndex - a.rowIndex);
+    return isAdmin ? sorted : sorted.slice(0, AMIL_RECENT_LIMIT);
+  }, [payers, isAdmin]);
 
   const filteredCommissions = useMemo(
     () =>
-      officerFilter === 'ALL'
-        ? commissions
-        : commissions.filter((c) => c.picName === officerFilter),
-    [commissions, officerFilter]
+      scopedCommissions.filter((c) => {
+        if (officerFilter !== 'ALL' && c.picName !== officerFilter) return false;
+        if (locationFilter !== 'ALL' && c.location !== locationFilter)
+          return false;
+        if (!isTimestampInDateRange(c.timestamp, dateFrom, dateTo)) return false;
+        return true;
+      }),
+    [scopedCommissions, officerFilter, locationFilter, dateFrom, dateTo]
   );
 
   const filteredPayers = useMemo(
     () =>
-      officerFilter === 'ALL'
-        ? payers
-        : payers.filter((p) => p.pegawai === officerFilter),
-    [payers, officerFilter]
+      scopedPayers.filter((p) => {
+        if (officerFilter !== 'ALL' && p.pegawai !== officerFilter) return false;
+        if (!isTimestampInDateRange(p.timestamp, dateFrom, dateTo)) return false;
+        return true;
+      }),
+    [scopedPayers, officerFilter, dateFrom, dateTo]
   );
+
+  const hasActiveFilters =
+    officerFilter !== 'ALL' ||
+    locationFilter !== 'ALL' ||
+    dateFrom !== '' ||
+    dateTo !== '';
+
+  const filterSummaryText = useMemo(() => {
+    const parts: string[] = [];
+    if (!isAdmin) parts.push(`Skop Amil (${AMIL_RECENT_LIMIT} Rekod Terkini)`);
+    if (officerFilter !== 'ALL') parts.push(`Pegawai: ${officerFilter}`);
+    if (locationFilter !== 'ALL') parts.push(`Lokasi: ${locationFilter}`);
+    if (dateFrom || dateTo) {
+      parts.push(`Tarikh: ${dateFrom || 'Awal'} hingga ${dateTo || 'Terkini'}`);
+    }
+    return parts.length > 0 ? parts.join(' | ') : 'Semua Rekod Google Sheets';
+  }, [isAdmin, officerFilter, locationFilter, dateFrom, dateTo]);
 
   const kpis = useMemo(() => {
     const totalKutipan = filteredCommissions.reduce((s, r) => s + r.amount, 0);
@@ -128,7 +172,10 @@ export function AnalyticsView({
   }, [filteredCommissions]);
 
   const byDateTrend = useMemo(() => {
-    const map = new Map<string, { tarikh: string; kutipan: number; komisyen: number }>();
+    const map = new Map<
+      string,
+      { tarikh: string; kutipan: number; komisyen: number }
+    >();
     filteredCommissions.forEach((r) => {
       const bucket = toDateBucket(r.timestamp);
       const cur = map.get(bucket) || { tarikh: bucket, kutipan: 0, komisyen: 0 };
@@ -158,53 +205,134 @@ export function AnalyticsView({
 
   return (
     <div className="space-y-6">
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <select
-            value={officerFilter}
-            onChange={(e) => setOfficerFilter(e.target.value)}
-            aria-label="Tapis analitik mengikut pegawai"
-            className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
-          >
-            <option value="ALL">Semua Pegawai / Amil</option>
-            {OFFICERS.map((o) => (
-              <option key={o} value={o}>
-                {o}
-              </option>
-            ))}
-          </select>
+      {/* Scope & Filter Toolbar */}
+      <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-semibold text-slate-900">
+              {isAdmin
+                ? 'Analitik Keseluruhan Google Sheets'
+                : `Analitik Ringkas (${AMIL_RECENT_LIMIT} Rekod Terkini)`}
+            </p>
+            <p className="text-xs text-slate-500">
+              {isAdmin
+                ? `Menganalisis ${filteredCommissions.length} rekod kutipan & ${filteredPayers.length} data pembayar`
+                : `Paparan Amil dihadkan kepada ${AMIL_RECENT_LIMIT} rekod terkini`}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={isLoading}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`}
+              />
+              Segerak Data
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                exportAnalyticsReportPDF({
+                  commissions: filteredCommissions,
+                  payers: filteredPayers,
+                  byOfficer,
+                  byLocation,
+                  byZakatType,
+                  filterSummary: filterSummaryText,
+                })
+              }
+              disabled={!hasAnyData}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              <Download className="h-3.5 w-3.5" />
+              {hasActiveFilters
+                ? 'Eksport PDF Analitik (Ditapis)'
+                : 'Eksport Laporan Analitik PDF'}
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={isLoading}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`}
+        <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-3 sm:grid-cols-12 items-end">
+          <div className="sm:col-span-3">
+            <label className="block text-[11px] font-medium text-slate-500">
+              Pegawai / Amil
+            </label>
+            <select
+              value={officerFilter}
+              onChange={(e) => setOfficerFilter(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-emerald-700 focus:outline-none"
+            >
+              <option value="ALL">Semua Pegawai / Amil</option>
+              {OFFICERS.map((o) => (
+                <option key={o} value={o}>
+                  {o}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="sm:col-span-3">
+            <label className="block text-[11px] font-medium text-slate-500">
+              Lokasi Pembayaran
+            </label>
+            <select
+              value={locationFilter}
+              onChange={(e) => setLocationFilter(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-emerald-700 focus:outline-none"
+            >
+              <option value="ALL">Semua Lokasi</option>
+              {PAYMENT_LOCATIONS.map((loc) => (
+                <option key={loc.value} value={loc.value}>
+                  {loc.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="block text-[11px] font-medium text-slate-500">
+              Tarikh Dari
+            </label>
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-emerald-700 focus:outline-none"
             />
-            Segerak Data
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              exportAnalyticsReportPDF({
-                commissions: filteredCommissions,
-                payers: filteredPayers,
-                byOfficer,
-                byLocation,
-                byZakatType,
-              })
-            }
-            disabled={!hasAnyData}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 whitespace-nowrap shrink-0"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Eksport Laporan Analitik PDF
-          </button>
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="block text-[11px] font-medium text-slate-500">
+              Tarikh Hingga
+            </label>
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-emerald-700 focus:outline-none"
+            />
+          </div>
+
+          <div className="sm:col-span-2 flex justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                setOfficerFilter('ALL');
+                setLocationFilter('ALL');
+                setDateFrom('');
+                setDateTo('');
+              }}
+              disabled={!hasActiveFilters}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-40 whitespace-nowrap"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Set Semula
+            </button>
+          </div>
         </div>
       </div>
 
@@ -266,20 +394,24 @@ export function AnalyticsView({
       {!hasAnyData ? (
         <div className="rounded-xl border border-slate-200 bg-white px-6 py-16 text-center">
           <p className="text-base font-semibold text-slate-800">
-            Tiada data kutipan dalam Google Sheets untuk dianalisis
+            {hasActiveFilters
+              ? 'Tiada data kutipan sepadan dengan penapis yang dipilih'
+              : 'Tiada data kutipan untuk dianalisis lagi'}
           </p>
           <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-slate-500">
-            Carta prestasi pegawai, trend harian, dan pecahan jenis zakat akan
-            dijana secara automatik sebaik sahaja rekod disimpan ke hamparan
-            Google Sheets anda.
+            {hasActiveFilters
+              ? 'Cuba ubah julat tarikh, lokasi atau pegawai pada bar penapis di atas.'
+              : 'Carta prestasi pegawai, trend harian, dan pecahan jenis zakat akan dijana secara automatik sebaik sahaja rekod disimpan.'}
           </p>
-          <button
-            type="button"
-            onClick={onGoToCalculator}
-            className="mt-5 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
-          >
-            Tambah Rekod Pertama
-          </button>
+          {!hasActiveFilters && (
+            <button
+              type="button"
+              onClick={onGoToCalculator}
+              className="mt-5 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+            >
+              Tambah Rekod Pertama
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -361,9 +493,23 @@ export function AnalyticsView({
                     margin={{ top: 8, right: 12, left: 0, bottom: 8 }}
                   >
                     <defs>
-                      <linearGradient id="kutipanGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#047857" stopOpacity={0.22} />
-                        <stop offset="95%" stopColor="#047857" stopOpacity={0.0} />
+                      <linearGradient
+                        id="kutipanGrad"
+                        x1="0"
+                        y1="0"
+                        x2="0"
+                        y2="1"
+                      >
+                        <stop
+                          offset="5%"
+                          stopColor="#047857"
+                          stopOpacity={0.22}
+                        />
+                        <stop
+                          offset="95%"
+                          stopColor="#047857"
+                          stopOpacity={0.0}
+                        />
                       </linearGradient>
                     </defs>
                     <CartesianGrid

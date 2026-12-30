@@ -455,6 +455,7 @@ export function exportAnalyticsReportPDF(params: {
   byOfficer: { name: string; kutipan: number; komisyen: number; rekod: number }[];
   byLocation: { name: string; kutipan: number; rekod: number }[];
   byZakatType: { name: string; jumlah: number; bil: number }[];
+  filterSummary?: string;
 }): void {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const generatedAt = formatDisplayDateTime(new Date().toISOString());
@@ -465,17 +466,22 @@ export function exportAnalyticsReportPDF(params: {
   const verifiedCount = params.payers.filter((p) => p.status === 'Disahkan').length;
 
   doc.setFillColor(4, 120, 87);
-  doc.rect(0, 0, 210, 30, 'F');
+  doc.rect(0, 0, 210, 32, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(15);
-  doc.text(`LAPORAN ANALITIK EKSEKUTIF — ${ORG_NAME}`, 14, 13);
+  doc.setFontSize(14.5);
+  doc.text(`LAPORAN ANALITIK EKSEKUTIF — ${ORG_NAME}`, 14, 12);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.text(`Ringkasan Prestasi Kutipan Zakat, Komisyen Amil & Resit Digital · ${generatedAt}`, 14, 21);
+  doc.setFontSize(8.8);
+  doc.text(`Dijana pada: ${generatedAt}`, 14, 19);
+  doc.text(
+    `Skop / Penapis: ${params.filterSummary || 'Semua Rekod'}`,
+    14,
+    25.5
+  );
 
   autoTable(doc, {
-    startY: 36,
+    startY: 38,
     margin: { left: 14, right: 14 },
     head: [['Metrik Utama', 'Nilai']],
     body: [

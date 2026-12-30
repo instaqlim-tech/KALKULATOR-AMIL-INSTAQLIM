@@ -53,7 +53,24 @@ export function toDateBucket(isoOrString: string): string {
   if (Number.isNaN(parsed.getTime())) {
     return isoOrString.slice(0, 10);
   }
-  return parsed.toISOString().slice(0, 10);
+  const y = parsed.getFullYear();
+  const m = String(parsed.getMonth() + 1).padStart(2, '0');
+  const d = String(parsed.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function isTimestampInDateRange(
+  isoOrString: string,
+  dateFrom: string,
+  dateTo: string
+): boolean {
+  if (!dateFrom && !dateTo) return true;
+  if (!isoOrString) return false;
+  const bucket = toDateBucket(isoOrString);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(bucket)) return false;
+  if (dateFrom && bucket < dateFrom) return false;
+  if (dateTo && bucket > dateTo) return false;
+  return true;
 }
 
 /** Accurate Bahasa Melayu currency-to-words converter supporting Ringgit & Sen up to Millions */

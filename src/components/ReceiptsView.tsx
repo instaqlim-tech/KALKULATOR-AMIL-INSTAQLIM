@@ -10,13 +10,14 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import {
+  AMIL_RECENT_LIMIT,
   ORG_NAME,
   RECEIPT_HEADER_ORG,
   RECEIPT_PHONE,
   RECEIPT_STATUSES,
   RECEIPT_SUBTITLE,
 } from '../constants';
-import type { PayerReceiptRecord, ReceiptStatus } from '../types';
+import type { PayerReceiptRecord, ReceiptStatus, UserRole } from '../types';
 import {
   formatDisplayDateTime,
   formatRM,
@@ -29,11 +30,12 @@ import {
 } from '../utils/pdfGenerator';
 
 interface ReceiptsViewProps {
+  role: UserRole;
   payers: PayerReceiptRecord[];
   isLoading: boolean;
   onRefresh: () => void;
   onOpenNewPayerModal: () => void;
-  onRequestUpdateReceiptStatus: (
+  onRequestUpdateReceiptStatus?: (
     receipt: PayerReceiptRecord,
     newStatus: ReceiptStatus,
     note: string
@@ -42,6 +44,7 @@ interface ReceiptsViewProps {
 }
 
 export function ReceiptsView({
+  role,
   payers,
   isLoading,
   onRefresh,
@@ -49,6 +52,7 @@ export function ReceiptsView({
   onRequestUpdateReceiptStatus,
   onNotify,
 }: ReceiptsViewProps) {
+  const isAdmin = role === 'admin';
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | ReceiptStatus>('ALL');
   const [selectedRowIndex, setSelectedRowIndex] = useState<number | null>(null);
@@ -56,20 +60,23 @@ export function ReceiptsView({
   const [noteDraft, setNoteDraft] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  const scopedPayers = useMemo(() => {
+    const sorted = [...payers].sort((a, b) => b.rowIndex - a.rowIndex);
+    return isAdmin ? sorted : sorted.slice(0, AMIL_RECENT_LIMIT);
+  }, [payers, isAdmin]);
+
   const filteredReceipts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return payers
-      .filter((r) => {
-        if (statusFilter !== 'ALL' && r.status !== statusFilter) return false;
-        if (q) {
-          const hay =
-            `${r.receiptNo} ${r.nama} ${r.noKp} ${r.noHp} ${r.jenisZakat} ${r.pegawai}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      })
-      .sort((a, b) => b.rowIndex - a.rowIndex);
-  }, [payers, searchQuery, statusFilter]);
+    return scopedPayers.filter((r) => {
+      if (statusFilter !== 'ALL' && r.status !== statusFilter) return false;
+      if (q) {
+        const hay =
+          `${r.receiptNo} ${r.nama} ${r.noKp} ${r.noHp} ${r.jenisZakat} ${r.pegawai}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [scopedPayers, searchQuery, statusFilter]);
 
   const selectedReceipt = useMemo(() => {
     if (filteredReceipts.length === 0) return null;
@@ -87,7 +94,11 @@ export function ReceiptsView({
       setStatusDraft(selectedReceipt.status);
       setNoteDraft(selectedReceipt.catatanPengesahan || '');
     }
-  }, [selectedReceipt?.rowIndex, selectedReceipt?.status, selectedReceipt?.catatanPengesahan]);
+  }, [
+    selectedReceipt?.rowIndex,
+    selectedReceipt?.status,
+    selectedReceipt?.catatanPengesahan,
+  ]);
 
   const handleCopySummary = async (receipt: PayerReceiptRecord) => {
     const text = formatWhatsAppReceiptSummary(receipt);
@@ -121,7 +132,7 @@ export function ReceiptsView({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              {st === 'ALL' ? `Semua (${payers.length})` : st}
+              {st === 'ALL' ? `Semua (${scopedPayers.length})` : st}
             </button>
           ))}
         </div>
@@ -153,7 +164,7 @@ export function ReceiptsView({
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
         {/* Left: Searchable Receipt Directory */}
         <div className="rounded-xl border border-slate-200 bg-white lg:col-span-7">
-          <div className="border-b border-slate-200 p-4">
+          <div className="border-b border-slate-200 p-4 space-y-2">
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
@@ -164,6 +175,12 @@ export function ReceiptsView({
                 className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-700 focus:outline-none"
               />
             </div>
+            {!isAdmin && (
+              <p className="text-[11px] text-slate-500">
+                Paparan Amil · Memaparkan sehingga {AMIL_RECENT_LIMIT} resit
+                pembayar terkini
+              </p>
+            )}
           </div>
 
           {isLoading && payers.length === 0 ? (
@@ -199,7 +216,7 @@ export function ReceiptsView({
                 const isSelected = selectedReceipt?.rowIndex === r.rowIndex;
                 return (
                   <button
-                    key={r.rowIndex}
+                    key={`${r.rowIndex}-${r.receiptNo}`}
                     type="button"
                     onClick={() => setSelectedRowIndex(r.rowIndex)}
                     className={`flex w-full items-start justify-between gap-4 px-5 py-4 text-left transition-colors ${
@@ -408,49 +425,64 @@ export function ReceiptsView({
                   </button>
                 </div>
 
-                {/* Status Verification Sync Box */}
-                <div className="space-y-3 border-t border-slate-200 pt-4">
-                  <p className="text-xs font-semibold text-slate-900">
-                    Pengesahan &amp; Kemaskini Status Resit
-                  </p>
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    <select
-                      value={statusDraft}
-                      onChange={(e) =>
-                        setStatusDraft(e.target.value as ReceiptStatus)
-                      }
-                      aria-label="Pilih status pengesahan resit"
-                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-emerald-700 focus:outline-none"
-                    >
-                      {RECEIPT_STATUSES.map((st) => (
-                        <option key={st} value={st}>
-                          {st}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onRequestUpdateReceiptStatus(
-                          selectedReceipt,
-                          statusDraft,
-                          noteDraft
-                        )
-                      }
-                      className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-800 whitespace-nowrap"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Kemaskini di Sheet
-                    </button>
+                {/* Status Verification Sync Box (Admin Only) */}
+                {isAdmin && onRequestUpdateReceiptStatus ? (
+                  <div className="space-y-3 border-t border-slate-200 pt-4">
+                    <p className="text-xs font-semibold text-slate-900">
+                      Pengesahan &amp; Kemaskini Status Resit
+                    </p>
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <select
+                        value={statusDraft}
+                        onChange={(e) =>
+                          setStatusDraft(e.target.value as ReceiptStatus)
+                        }
+                        aria-label="Pilih status pengesahan resit"
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-emerald-700 focus:outline-none"
+                      >
+                        {RECEIPT_STATUSES.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onRequestUpdateReceiptStatus(
+                            selectedReceipt,
+                            statusDraft,
+                            noteDraft
+                          )
+                        }
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-800 whitespace-nowrap"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Kemaskini di Sheet
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      value={noteDraft}
+                      onChange={(e) => setNoteDraft(e.target.value)}
+                      placeholder="Catatan pengesahan (cth: No. Resit Rasmi LZS / semakan bank)"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-emerald-700 focus:outline-none"
+                    />
                   </div>
-                  <input
-                    type="text"
-                    value={noteDraft}
-                    onChange={(e) => setNoteDraft(e.target.value)}
-                    placeholder="Catatan pengesahan (cth: No. Resit Rasmi LZS / semakan bank)"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-emerald-700 focus:outline-none"
-                  />
-                </div>
+                ) : (
+                  <div className="border-t border-slate-200 pt-4 text-xs text-slate-500">
+                    {selectedReceipt.catatanPengesahan && (
+                      <p className="mb-1 text-slate-700">
+                        <span className="font-semibold">Catatan Pentadbir:</span>{' '}
+                        {selectedReceipt.catatanPengesahan}
+                      </p>
+                    )}
+                    <p>
+                      Pengesahan status rasmi resit dikemaskini oleh Pentadbir
+                      sistem.
+                    </p>
+                  </div>
+                )}
               </div>
             </div>
           ) : (

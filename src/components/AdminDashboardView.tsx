@@ -4,6 +4,7 @@ import {
   FileSpreadsheet,
   Pencil,
   RefreshCw,
+  RotateCcw,
   Search,
   Trash2,
   UserPlus,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
+  AMIL_RECENT_LIMIT,
   OFFICERS,
   PAYMENT_LOCATIONS,
   RECEIPT_STATUSES,
@@ -21,27 +23,34 @@ import type {
   PayerReceiptRecord,
   ReceiptStatus,
   SpreadsheetConfig,
+  UserRole,
 } from '../types';
-import { formatDisplayDateTime, formatRM } from '../utils/formatters';
+import {
+  formatDisplayDateTime,
+  formatRM,
+  isTimestampInDateRange,
+} from '../utils/formatters';
 import {
   exportCommissionLedgerPDF,
   exportPayersLedgerPDF,
 } from '../utils/pdfGenerator';
 
 interface AdminDashboardViewProps {
-  config: SpreadsheetConfig;
+  role: UserRole;
+  config: SpreadsheetConfig | null;
   commissions: CommissionRecord[];
   payers: PayerReceiptRecord[];
   isLoading: boolean;
   onRefresh: () => void;
-  onRequestUpdateCommission: (updated: CommissionRecord) => void;
-  onRequestDeleteCommission: (record: CommissionRecord) => void;
-  onRequestUpdatePayer: (updated: PayerReceiptRecord) => void;
-  onRequestDeletePayer: (record: PayerReceiptRecord) => void;
+  onRequestUpdateCommission?: (updated: CommissionRecord) => void;
+  onRequestDeleteCommission?: (record: CommissionRecord) => void;
+  onRequestUpdatePayer?: (updated: PayerReceiptRecord) => void;
+  onRequestDeletePayer?: (record: PayerReceiptRecord) => void;
   onOpenNewPayerModal: () => void;
 }
 
 export function AdminDashboardView({
+  role,
   config,
   commissions,
   payers,
@@ -53,10 +62,15 @@ export function AdminDashboardView({
   onRequestDeletePayer,
   onOpenNewPayerModal,
 }: AdminDashboardViewProps) {
+  const isAdmin = role === 'admin';
+
   const [activeTab, setActiveTab] = useState<'commission' | 'payer'>('commission');
   const [searchQuery, setSearchQuery] = useState('');
   const [officerFilter, setOfficerFilter] = useState('ALL');
   const [secondaryFilter, setSecondaryFilter] = useState('ALL');
+  const [categoryOrZakatFilter, setCategoryOrZakatFilter] = useState('ALL');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
 
   const [editingCommission, setEditingCommission] =
     useState<CommissionRecord | null>(null);
@@ -64,47 +78,133 @@ export function AdminDashboardView({
     null
   );
 
+  // Enforce 20-record ceiling for Amil role; Admin accesses full Google Sheets dataset
+  const scopedCommissions = useMemo(() => {
+    const sorted = [...commissions].sort((a, b) => b.rowIndex - a.rowIndex);
+    return isAdmin ? sorted : sorted.slice(0, AMIL_RECENT_LIMIT);
+  }, [commissions, isAdmin]);
+
+  const scopedPayers = useMemo(() => {
+    const sorted = [...payers].sort((a, b) => b.rowIndex - a.rowIndex);
+    return isAdmin ? sorted : sorted.slice(0, AMIL_RECENT_LIMIT);
+  }, [payers, isAdmin]);
+
+  const availableCategories = useMemo(() => {
+    const set = new Set<string>();
+    scopedCommissions.forEach((r) => {
+      if (r.category.trim()) set.add(r.category.trim());
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [scopedCommissions]);
+
   const filteredCommissions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return commissions
-      .filter((r) => {
-        if (officerFilter !== 'ALL' && r.picName !== officerFilter) return false;
-        if (secondaryFilter !== 'ALL' && r.location !== secondaryFilter)
-          return false;
-        if (q) {
-          const hay =
-            `${r.picName} ${r.category} ${r.location} ${r.notes} ${r.timestamp}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      })
-      .sort((a, b) => b.rowIndex - a.rowIndex);
-  }, [commissions, searchQuery, officerFilter, secondaryFilter]);
+    return scopedCommissions.filter((r) => {
+      if (officerFilter !== 'ALL' && r.picName !== officerFilter) return false;
+      if (secondaryFilter !== 'ALL' && r.location !== secondaryFilter)
+        return false;
+      if (
+        categoryOrZakatFilter !== 'ALL' &&
+        r.category !== categoryOrZakatFilter
+      )
+        return false;
+      if (!isTimestampInDateRange(r.timestamp, dateFrom, dateTo)) return false;
+      if (q) {
+        const hay =
+          `${r.picName} ${r.category} ${r.location} ${r.notes} ${r.timestamp}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [
+    scopedCommissions,
+    searchQuery,
+    officerFilter,
+    secondaryFilter,
+    categoryOrZakatFilter,
+    dateFrom,
+    dateTo,
+  ]);
 
   const filteredPayers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return payers
-      .filter((r) => {
-        if (officerFilter !== 'ALL' && r.pegawai !== officerFilter) return false;
-        if (secondaryFilter !== 'ALL' && r.status !== secondaryFilter)
-          return false;
-        if (q) {
-          const hay =
-            `${r.receiptNo} ${r.nama} ${r.noKp} ${r.noHp} ${r.jenisZakat} ${r.pegawai} ${r.alamat}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      })
-      .sort((a, b) => b.rowIndex - a.rowIndex);
-  }, [payers, searchQuery, officerFilter, secondaryFilter]);
+    return scopedPayers.filter((r) => {
+      if (officerFilter !== 'ALL' && r.pegawai !== officerFilter) return false;
+      if (secondaryFilter !== 'ALL' && r.status !== secondaryFilter)
+        return false;
+      if (
+        categoryOrZakatFilter !== 'ALL' &&
+        r.jenisZakat !== categoryOrZakatFilter
+      )
+        return false;
+      if (!isTimestampInDateRange(r.timestamp, dateFrom, dateTo)) return false;
+      if (q) {
+        const hay =
+          `${r.receiptNo} ${r.nama} ${r.noKp} ${r.noHp} ${r.jenisZakat} ${r.pegawai} ${r.alamat}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [
+    scopedPayers,
+    searchQuery,
+    officerFilter,
+    secondaryFilter,
+    categoryOrZakatFilter,
+    dateFrom,
+    dateTo,
+  ]);
+
+  const hasActiveFilters =
+    searchQuery.trim() !== '' ||
+    officerFilter !== 'ALL' ||
+    secondaryFilter !== 'ALL' ||
+    categoryOrZakatFilter !== 'ALL' ||
+    dateFrom !== '' ||
+    dateTo !== '';
 
   const filterSummaryText = useMemo(() => {
     const parts: string[] = [];
+    if (!isAdmin) parts.push(`Skop Amil (Had ${AMIL_RECENT_LIMIT} Rekod Terkini)`);
     if (officerFilter !== 'ALL') parts.push(`Pegawai: ${officerFilter}`);
-    if (secondaryFilter !== 'ALL') parts.push(`Tapisan: ${secondaryFilter}`);
+    if (secondaryFilter !== 'ALL') {
+      parts.push(
+        activeTab === 'commission'
+          ? `Lokasi: ${secondaryFilter}`
+          : `Status: ${secondaryFilter}`
+      );
+    }
+    if (categoryOrZakatFilter !== 'ALL') {
+      parts.push(
+        activeTab === 'commission'
+          ? `Kategori: ${categoryOrZakatFilter}`
+          : `Jenis Zakat: ${categoryOrZakatFilter}`
+      );
+    }
+    if (dateFrom || dateTo) {
+      parts.push(`Tarikh: ${dateFrom || 'Awal'} hingga ${dateTo || 'Terkini'}`);
+    }
     if (searchQuery.trim()) parts.push(`Carian: "${searchQuery.trim()}"`);
-    return parts.length > 0 ? parts.join(', ') : 'Semua Rekod';
-  }, [officerFilter, secondaryFilter, searchQuery]);
+    return parts.length > 0 ? parts.join(' | ') : 'Semua Rekod Google Sheets';
+  }, [
+    isAdmin,
+    activeTab,
+    officerFilter,
+    secondaryFilter,
+    categoryOrZakatFilter,
+    dateFrom,
+    dateTo,
+    searchQuery,
+  ]);
+
+  const resetAllFilters = () => {
+    setSearchQuery('');
+    setOfficerFilter('ALL');
+    setSecondaryFilter('ALL');
+    setCategoryOrZakatFilter('ALL');
+    setDateFrom('');
+    setDateTo('');
+  };
 
   const exportCsv = () => {
     let rows: string[][] = [];
@@ -194,7 +294,7 @@ export function AdminDashboardView({
 
   const handleSaveCommissionEdit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingCommission) return;
+    if (!editingCommission || !onRequestUpdateCommission) return;
     const ratePerReceipt = editingCommission.isAdditionalData ? 1.5 : 0.5;
     const receiptFee =
       editingCommission.receiptCount > 0
@@ -211,13 +311,15 @@ export function AdminDashboardView({
 
   const handleSavePayerEdit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingPayer) return;
+    if (!editingPayer || !onRequestUpdatePayer) return;
     const updated = { ...editingPayer };
     setEditingPayer(null);
     onRequestUpdatePayer(updated);
   };
 
-  const sheetUrl = `https://docs.google.com/spreadsheets/d/${config.spreadsheetId}/edit`;
+  const sheetUrl = config
+    ? `https://docs.google.com/spreadsheets/d/${config.spreadsheetId}/edit`
+    : '';
 
   const commissionTotals = useMemo(
     () =>
@@ -236,6 +338,11 @@ export function AdminDashboardView({
     [filteredPayers]
   );
 
+  const activeCount =
+    activeTab === 'commission'
+      ? filteredCommissions.length
+      : filteredPayers.length;
+
   return (
     <div className="space-y-5">
       {/* Header Bar & Tab Switcher */}
@@ -246,6 +353,7 @@ export function AdminDashboardView({
             onClick={() => {
               setActiveTab('commission');
               setSecondaryFilter('ALL');
+              setCategoryOrZakatFilter('ALL');
             }}
             className={`rounded-md px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'commission'
@@ -253,13 +361,14 @@ export function AdminDashboardView({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Komisyen Amil ({commissions.length})
+            Komisyen Amil ({scopedCommissions.length})
           </button>
           <button
             type="button"
             onClick={() => {
               setActiveTab('payer');
               setSecondaryFilter('ALL');
+              setCategoryOrZakatFilter('ALL');
             }}
             className={`rounded-md px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'payer'
@@ -267,21 +376,23 @@ export function AdminDashboardView({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Data Pembayar ({payers.length})
+            Data Pembayar ({scopedPayers.length})
           </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <a
-            href={sheetUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
-            Buka Google Sheet
-            <ExternalLink className="h-3 w-3 text-slate-400" />
-          </a>
+          {isAdmin && sheetUrl && (
+            <a
+              href={sheetUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
+              Buka Google Sheet
+              <ExternalLink className="h-3 w-3 text-slate-400" />
+            </a>
+          )}
 
           <button
             type="button"
@@ -295,19 +406,17 @@ export function AdminDashboardView({
             Segerak
           </button>
 
-          <button
-            type="button"
-            onClick={exportCsv}
-            disabled={
-              activeTab === 'commission'
-                ? filteredCommissions.length === 0
-                : filteredPayers.length === 0
-            }
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
-          >
-            <Download className="h-3.5 w-3.5" />
-            CSV
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={exportCsv}
+              disabled={activeCount === 0}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              <Download className="h-3.5 w-3.5" />
+              CSV
+            </button>
+          )}
 
           <button
             type="button"
@@ -318,23 +427,21 @@ export function AdminDashboardView({
                 exportPayersLedgerPDF(filteredPayers, filterSummaryText);
               }
             }}
-            disabled={
-              activeTab === 'commission'
-                ? filteredCommissions.length === 0
-                : filteredPayers.length === 0
-            }
+            disabled={activeCount === 0}
             className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-800 disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             <Download className="h-3.5 w-3.5" />
-            Eksport PDF
+            {hasActiveFilters
+              ? `Eksport PDF Ditapis (${activeCount})`
+              : 'Eksport PDF'}
           </button>
         </div>
       </div>
 
       {/* Filters & Summary Strip */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4">
+      <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-          <div className="relative md:col-span-5">
+          <div className="relative md:col-span-4">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
@@ -365,7 +472,7 @@ export function AdminDashboardView({
             </select>
           </div>
 
-          <div className="md:col-span-3">
+          <div className="md:col-span-2">
             {activeTab === 'commission' ? (
               <select
                 value={secondaryFilter}
@@ -387,7 +494,7 @@ export function AdminDashboardView({
                 aria-label="Tapis mengikut Status Resit"
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
               >
-                <option value="ALL">Semua Status Resit</option>
+                <option value="ALL">Semua Status</option>
                 {RECEIPT_STATUSES.map((st) => (
                   <option key={st} value={st}>
                     {st}
@@ -397,36 +504,106 @@ export function AdminDashboardView({
             )}
           </div>
 
-          <div className="flex items-center justify-end md:col-span-1">
+          <div className="md:col-span-3">
+            {activeTab === 'commission' ? (
+              <select
+                value={categoryOrZakatFilter}
+                onChange={(e) => setCategoryOrZakatFilter(e.target.value)}
+                aria-label="Tapis mengikut Kategori"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+              >
+                <option value="ALL">Semua Kategori</option>
+                {availableCategories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <select
+                value={categoryOrZakatFilter}
+                onChange={(e) => setCategoryOrZakatFilter(e.target.value)}
+                aria-label="Tapis mengikut Jenis Zakat"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+              >
+                <option value="ALL">Semua Jenis Zakat</option>
+                {ZAKAT_TYPES.map((z) => (
+                  <option key={z.value} value={z.value}>
+                    {z.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        </div>
+
+        {/* Row 2: Date Range & Reset */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 items-end">
+          <div className="sm:col-span-3">
+            <label className="block text-[11px] font-medium text-slate-500">
+              Tarikh Dari
+            </label>
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-emerald-700 focus:outline-none"
+            />
+          </div>
+          <div className="sm:col-span-3">
+            <label className="block text-[11px] font-medium text-slate-500">
+              Tarikh Hingga
+            </label>
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-emerald-700 focus:outline-none"
+            />
+          </div>
+          <div className="sm:col-span-6 flex items-center justify-end gap-3">
+            {hasActiveFilters && (
+              <span className="truncate text-xs text-emerald-700 font-medium">
+                Tapisan aktif · PDF akan mengeksport hasil tapisan ini
+              </span>
+            )}
             <button
               type="button"
-              onClick={() => {
-                setSearchQuery('');
-                setOfficerFilter('ALL');
-                setSecondaryFilter('ALL');
-              }}
-              className="text-xs font-medium text-slate-500 transition-colors hover:text-slate-900 whitespace-nowrap"
+              onClick={resetAllFilters}
+              disabled={!hasActiveFilters}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:opacity-40 whitespace-nowrap shrink-0"
             >
+              <RotateCcw className="h-3.5 w-3.5" />
               Set Semula
             </button>
           </div>
         </div>
 
-        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs text-slate-600">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs text-slate-600">
           <div className="flex flex-wrap items-center gap-2">
-            <span>
-              Tab aktif:{' '}
-              <strong className="font-mono text-slate-900">
-                {activeTab === 'commission'
-                  ? config.commissionTabName
-                  : config.payerTabName}
-              </strong>
-            </span>
+            {isAdmin && config ? (
+              <span>
+                Tab aktif:{' '}
+                <strong className="font-mono text-slate-900">
+                  {activeTab === 'commission'
+                    ? config.commissionTabName
+                    : config.payerTabName}
+                </strong>
+              </span>
+            ) : (
+              <span>
+                Paparan Amil (Had{' '}
+                <strong className="font-mono text-slate-900">
+                  {AMIL_RECENT_LIMIT}
+                </strong>{' '}
+                rekod terkini)
+              </span>
+            )}
             <span aria-hidden="true">·</span>
             <span className="tabular-nums">
               {activeTab === 'commission'
-                ? `${filteredCommissions.length} rekod dipaparkan`
-                : `${filteredPayers.length} pembayar dipaparkan`}
+                ? `${filteredCommissions.length} daripada ${scopedCommissions.length} rekod dipaparkan`
+                : `${filteredPayers.length} daripada ${scopedPayers.length} pembayar dipaparkan`}
             </span>
           </div>
 
@@ -495,13 +672,15 @@ export function AdminDashboardView({
                     <th className="px-4 py-3 text-right">Kutipan</th>
                     <th className="px-4 py-3 text-right">Resit</th>
                     <th className="px-4 py-3 text-right">Komisyen</th>
-                    <th className="px-4 py-3 text-right">Tindakan</th>
+                    {isAdmin && (
+                      <th className="px-4 py-3 text-right">Tindakan</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredCommissions.map((r) => (
                     <tr
-                      key={r.rowIndex}
+                      key={`${r.rowIndex}-${r.timestamp}`}
                       className="transition-colors hover:bg-slate-50/70"
                     >
                       <td className="px-4 py-3 font-mono text-xs text-slate-400 tabular-nums">
@@ -537,26 +716,32 @@ export function AdminDashboardView({
                       <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-emerald-700 tabular-nums whitespace-nowrap">
                         {formatRM(r.totalCommission)}
                       </td>
-                      <td className="px-4 py-3 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => setEditingCommission({ ...r })}
-                            title="Kemaskini baris ini di Google Sheets"
-                            className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onRequestDeleteCommission(r)}
-                            title="Padam baris ini di Google Sheets"
-                            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </td>
+                      {isAdmin && (
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            {onRequestUpdateCommission && (
+                              <button
+                                type="button"
+                                onClick={() => setEditingCommission({ ...r })}
+                                title="Kemaskini baris ini di Google Sheets"
+                                className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+                              >
+                                <Pencil className="h-4 w-4" />
+                              </button>
+                            )}
+                            {onRequestDeleteCommission && (
+                              <button
+                                type="button"
+                                onClick={() => onRequestDeleteCommission(r)}
+                                title="Padam baris ini di Google Sheets"
+                                className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -566,7 +751,7 @@ export function AdminDashboardView({
         ) : filteredPayers.length === 0 ? (
           <div className="px-6 py-14 text-center">
             <p className="text-sm font-medium text-slate-700">
-              Tiada data pembayar ditemui dalam tab Google Sheets ini.
+              Tiada data pembayar ditemui dalam paparan ini.
             </p>
             <button
               type="button"
@@ -574,7 +759,7 @@ export function AdminDashboardView({
               className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
             >
               <UserPlus className="h-3.5 w-3.5" />
-              Tambah Data Pembayar Pertama
+              Tambah Data Pembayar Baharu
             </button>
           </div>
         ) : (
@@ -588,13 +773,15 @@ export function AdminDashboardView({
                   <th className="px-4 py-3">Pegawai</th>
                   <th className="px-4 py-3 text-right">Jumlah</th>
                   <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Tindakan</th>
+                  {isAdmin && (
+                    <th className="px-4 py-3 text-right">Tindakan</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredPayers.map((r) => (
                   <tr
-                    key={r.rowIndex}
+                    key={`${r.rowIndex}-${r.receiptNo}`}
                     className="transition-colors hover:bg-slate-50/70"
                   >
                     <td className="px-4 py-3 whitespace-nowrap">
@@ -635,26 +822,32 @@ export function AdminDashboardView({
                         {r.status}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setEditingPayer({ ...r })}
-                          title="Kemaskini data pembayar di Google Sheets"
-                          className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onRequestDeletePayer(r)}
-                          title="Padam baris pembayar di Google Sheets"
-                          className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </td>
+                    {isAdmin && (
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          {onRequestUpdatePayer && (
+                            <button
+                              type="button"
+                              onClick={() => setEditingPayer({ ...r })}
+                              title="Kemaskini data pembayar di Google Sheets"
+                              className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </button>
+                          )}
+                          {onRequestDeletePayer && (
+                            <button
+                              type="button"
+                              onClick={() => onRequestDeletePayer(r)}
+                              title="Padam baris pembayar di Google Sheets"
+                              className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -663,8 +856,8 @@ export function AdminDashboardView({
         )}
       </div>
 
-      {/* Edit Commission Row Modal */}
-      {editingCommission && (
+      {/* Edit Commission Row Modal (Admin Only) */}
+      {isAdmin && editingCommission && (
         <div
           className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]"
           role="dialog"
@@ -677,7 +870,8 @@ export function AdminDashboardView({
                   Kemaskini Rekod Komisyen (Baris #{editingCommission.rowIndex})
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Perubahan akan ditulis terus ke tab {config.commissionTabName}
+                  Perubahan akan ditulis terus ke tab{' '}
+                  {config?.commissionTabName || 'KOMISYEN_AMIL'}
                 </p>
               </div>
               <button
@@ -877,8 +1071,8 @@ export function AdminDashboardView({
         </div>
       )}
 
-      {/* Edit Payer Row Modal */}
-      {editingPayer && (
+      {/* Edit Payer Row Modal (Admin Only) */}
+      {isAdmin && editingPayer && (
         <div
           className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]"
           role="dialog"
@@ -891,7 +1085,8 @@ export function AdminDashboardView({
                   Kemaskini Data Pembayar ({editingPayer.receiptNo})
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Baris #{editingPayer.rowIndex} pada tab {config.payerTabName}
+                  Baris #{editingPayer.rowIndex} pada tab{' '}
+                  {config?.payerTabName || 'DATA_PEMBAYAR'}
                 </p>
               </div>
               <button
