@@ -13,6 +13,7 @@ import {
   Table2,
   UserCheck,
   UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -21,6 +22,7 @@ import { AmilAccountsView } from './components/AmilAccountsView';
 import { AnalyticsView } from './components/AnalyticsView';
 import { CalculatorView } from './components/CalculatorView';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { PayerDirectoryView } from './components/PayerDirectoryView';
 import { PayerModal } from './components/PayerModal';
 import { ReceiptsView } from './components/ReceiptsView';
 import { SettingsView } from './components/SettingsView';
@@ -134,6 +136,12 @@ const ADMIN_NAV_ITEMS: NavItemDef[] = [
     label: 'Papan Pemuka Pentadbir',
     breadcrumb: 'Dashboard Pentadbir · Data Penuh Google Sheets',
     icon: Table2,
+  },
+  {
+    id: 'payer_directory',
+    label: 'Data Pembayar',
+    breadcrumb: 'Dashboard Pentadbir · Senarai Data Pembayar',
+    icon: Users,
   },
   {
     id: 'amil_accounts',
@@ -1382,6 +1390,13 @@ export default function App() {
                 });
                 setPayerModalOpen(true);
               }}
+            />
+          ) : activeNav === 'payer_directory' && isAdmin && config ? (
+            <PayerDirectoryView
+              payers={payers}
+              payerTabName={config.payerTabName}
+              isLoading={isSyncing}
+              onRefresh={handleRefreshActive}
             />
           ) : activeNav === 'amil_accounts' && isAdmin && config ? (
             <AmilAccountsView

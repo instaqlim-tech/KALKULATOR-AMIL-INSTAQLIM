@@ -3,6 +3,7 @@ export type UserRole = 'admin' | 'amil';
 export type NavSection =
   | 'calculator'
   | 'admin'
+  | 'payer_directory'
   | 'amil_accounts'
   | 'analytics'
   | 'receipts'

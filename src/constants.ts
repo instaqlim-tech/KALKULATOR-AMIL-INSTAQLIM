@@ -7,7 +7,7 @@ export const LEGACY_APPS_SCRIPT_URL =
 export const DEFAULT_APPS_SCRIPT_URL =
   'https://script.google.com/macros/s/AKfycbwDJwWE-F-vYvKRO1RgM-y9Px3wZo9IGQT5Fjl6j9Ej88HUCrV3af1VzmLeFejEyxpF/exec';
 
-export const PORTAL_ZAKAT_URL = 'https://stiqdat.interactivelink.site/zakat';
+export const PORTAL_ZAKAT_URL = 'https://instaqlim.edu.my/zakat';
 export const DEFAULT_PAYER_EMAIL = 'amil.instaqlim@gmail.com';
 export const ORG_NAME = 'YPJN - INSTAQLIM';
 export const RECEIPT_HEADER_ORG = 'IPIS LZS-INSTAQLIM';

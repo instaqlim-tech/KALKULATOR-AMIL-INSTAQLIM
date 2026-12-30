@@ -561,3 +561,60 @@ export function exportAnalyticsReportPDF(params: {
 
   doc.save(`Laporan_Analitik_Amil_${new Date().toISOString().slice(0, 10)}.pdf`);
 }
+
+/** Export Admin Payer Contact Directory (Nama Penuh, No HP, No KP, Email only) to Portrait A4 PDF */
+export function exportPayerContactsPDF(
+  records: PayerReceiptRecord[],
+  filterSummary: string
+): void {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const generatedAt = formatDisplayDateTime(new Date().toISOString());
+
+  doc.setFillColor(15, 23, 42);
+  doc.rect(0, 0, 210, 26, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13.5);
+  doc.text(`SENARAI DATA PEMBAYAR — ${ORG_NAME}`, 14, 12);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.text(`Dijana pada: ${generatedAt}  |  Penapis: ${filterSummary}`, 14, 19.5);
+
+  doc.setTextColor(15, 23, 42);
+  doc.setFontSize(9.5);
+  doc.setFont('helvetica', 'bold');
+  doc.text(`Jumlah Rekod Dipaparkan: ${records.length}`, 14, 34);
+
+  autoTable(doc, {
+    startY: 39,
+    margin: { left: 14, right: 14 },
+    head: [['Bil.', 'Nama Penuh', 'No. HP', 'No. KP', 'Emel']],
+    body: records.map((r, idx) => [
+      String(idx + 1),
+      r.nama || '-',
+      r.noHp || '-',
+      r.noKp || '-',
+      r.email || '-',
+    ]),
+    headStyles: {
+      fillColor: [4, 120, 87],
+      textColor: [255, 255, 255],
+      fontSize: 8.5,
+      fontStyle: 'bold',
+    },
+    bodyStyles: {
+      fontSize: 8.2,
+      textColor: [30, 41, 59],
+    },
+    alternateRowStyles: {
+      fillColor: [248, 250, 252],
+    },
+    columnStyles: {
+      0: { cellWidth: 12, halign: 'center' },
+      2: { cellWidth: 32 },
+      3: { cellWidth: 36 },
+    },
+  });
+
+  doc.save(`Senarai_Data_Pembayar_${new Date().toISOString().slice(0, 10)}.pdf`);
+}
