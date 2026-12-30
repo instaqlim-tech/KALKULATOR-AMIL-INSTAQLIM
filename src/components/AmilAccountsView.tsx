@@ -10,7 +10,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ADMIN_EMAIL, AMIL_ACCOUNT_STATUSES, OFFICERS } from '../constants';
 import type { AmilAccount, AmilAccountStatus } from '../types';
 import {
@@ -19,6 +19,7 @@ import {
   normalizeUsername,
 } from '../utils/authCrypto';
 import { formatDisplayDateTime } from '../utils/formatters';
+import { PaginationBar } from './PaginationBar';
 
 interface AmilAccountsViewProps {
   accounts: AmilAccount[];
@@ -47,6 +48,8 @@ export function AmilAccountsView({
 }: AmilAccountsViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | AmilAccountStatus>('ALL');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
 
   // Create new amil modal
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -91,6 +94,18 @@ export function AmilAccountsView({
         return b.rowIndex - a.rowIndex;
       });
   }, [accounts, searchQuery, statusFilter]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, statusFilter, pageSize]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredAccounts.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+
+  const paginatedAccounts = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredAccounts.slice(start, start + pageSize);
+  }, [filteredAccounts, safePage, pageSize]);
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -298,20 +313,21 @@ export function AmilAccountsView({
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-                  <th className="px-4 py-3">Baris</th>
-                  <th className="px-4 py-3">Username &amp; Pegawai</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Tarikh Daftar</th>
-                  <th className="px-4 py-3">Disahkan Oleh</th>
-                  <th className="px-4 py-3 text-right">Tindakan Pentadbir</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredAccounts.map((acc) => (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                    <th className="px-4 py-3">Baris</th>
+                    <th className="px-4 py-3">Username &amp; Pegawai</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Tarikh Daftar</th>
+                    <th className="px-4 py-3">Disahkan Oleh</th>
+                    <th className="px-4 py-3 text-right">Tindakan Pentadbir</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {paginatedAccounts.map((acc) => (
                   <tr
                     key={`${acc.rowIndex}-${acc.username}`}
                     className="transition-colors hover:bg-slate-50/70"
@@ -404,9 +420,21 @@ export function AmilAccountsView({
                     </td>
                   </tr>
                 ))}
-              </tbody>
-            </table>
-          </div>
+                </tbody>
+              </table>
+            </div>
+            <PaginationBar
+              currentPage={safePage}
+              totalItems={filteredAccounts.length}
+              pageSize={pageSize}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setCurrentPage(1);
+              }}
+              pageSizeOptions={[10, 15, 30, 50]}
+            />
+          </>
         )}
       </div>
 

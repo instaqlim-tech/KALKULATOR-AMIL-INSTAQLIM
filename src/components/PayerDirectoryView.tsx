@@ -1,7 +1,8 @@
 import { Download, RefreshCw, RotateCcw, Search } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { PayerReceiptRecord } from '../types';
 import { exportPayerContactsPDF } from '../utils/pdfGenerator';
+import { PaginationBar } from './PaginationBar';
 
 interface PayerDirectoryViewProps {
   payers: PayerReceiptRecord[];
@@ -18,6 +19,8 @@ export function PayerDirectoryView({
 }: PayerDirectoryViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [uniqueOnly, setUniqueOnly] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
   const filteredRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -44,6 +47,18 @@ export function PayerDirectoryView({
     }
     return deduped;
   }, [payers, searchQuery, uniqueOnly]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, uniqueOnly, pageSize]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+
+  const paginatedRows = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredRows.slice(start, start + pageSize);
+  }, [filteredRows, safePage, pageSize]);
 
   const hasFilters = searchQuery.trim() !== '' || uniqueOnly;
 
@@ -208,8 +223,9 @@ export function PayerDirectoryView({
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                   <th className="px-5 py-3">Nama Penuh</th>
@@ -218,29 +234,40 @@ export function PayerDirectoryView({
                   <th className="px-5 py-3">Emel</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredRows.map((r) => (
-                  <tr
-                    key={`${r.rowIndex}-${r.receiptNo}`}
-                    className="transition-colors hover:bg-slate-50/70"
-                  >
-                    <td className="px-5 py-3.5 font-medium text-slate-900">
-                      {r.nama || '-'}
-                    </td>
-                    <td className="px-5 py-3.5 font-mono text-xs text-slate-700 tabular-nums whitespace-nowrap">
-                      {r.noHp || '-'}
-                    </td>
-                    <td className="px-5 py-3.5 font-mono text-xs text-slate-700 tabular-nums whitespace-nowrap">
-                      {r.noKp || '-'}
-                    </td>
-                    <td className="px-5 py-3.5 text-xs text-slate-700">
-                      {r.email || '-'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                <tbody className="divide-y divide-slate-100">
+                  {paginatedRows.map((r) => (
+                    <tr
+                      key={`${r.rowIndex}-${r.receiptNo}`}
+                      className="transition-colors hover:bg-slate-50/70"
+                    >
+                      <td className="px-5 py-3.5 font-medium text-slate-900">
+                        {r.nama || '-'}
+                      </td>
+                      <td className="px-5 py-3.5 font-mono text-xs text-slate-700 tabular-nums whitespace-nowrap">
+                        {r.noHp || '-'}
+                      </td>
+                      <td className="px-5 py-3.5 font-mono text-xs text-slate-700 tabular-nums whitespace-nowrap">
+                        {r.noKp || '-'}
+                      </td>
+                      <td className="px-5 py-3.5 text-xs text-slate-700">
+                        {r.email || '-'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <PaginationBar
+              currentPage={safePage}
+              totalItems={filteredRows.length}
+              pageSize={pageSize}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setCurrentPage(1);
+              }}
+            />
+          </>
         )}
       </div>
     </div>

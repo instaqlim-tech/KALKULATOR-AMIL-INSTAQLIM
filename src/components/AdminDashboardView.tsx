@@ -10,7 +10,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AMIL_RECENT_LIMIT,
   OFFICERS,
@@ -34,6 +34,7 @@ import {
   exportCommissionLedgerPDF,
   exportPayersLedgerPDF,
 } from '../utils/pdfGenerator';
+import { PaginationBar } from './PaginationBar';
 
 interface AdminDashboardViewProps {
   role: UserRole;
@@ -71,6 +72,8 @@ export function AdminDashboardView({
   const [categoryOrZakatFilter, setCategoryOrZakatFilter] = useState('ALL');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
   const [editingCommission, setEditingCommission] =
     useState<CommissionRecord | null>(null);
@@ -154,6 +157,36 @@ export function AdminDashboardView({
     dateFrom,
     dateTo,
   ]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [
+    activeTab,
+    searchQuery,
+    officerFilter,
+    secondaryFilter,
+    categoryOrZakatFilter,
+    dateFrom,
+    dateTo,
+    pageSize,
+  ]);
+
+  const activeTotalCount =
+    activeTab === 'commission'
+      ? filteredCommissions.length
+      : filteredPayers.length;
+  const totalPages = Math.max(1, Math.ceil(activeTotalCount / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+
+  const paginatedCommissions = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredCommissions.slice(start, start + pageSize);
+  }, [filteredCommissions, safePage, pageSize]);
+
+  const paginatedPayers = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredPayers.slice(start, start + pageSize);
+  }, [filteredPayers, safePage, pageSize]);
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
@@ -660,25 +693,26 @@ export function AdminDashboardView({
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-                    <th className="px-4 py-3">Baris</th>
-                    <th className="px-4 py-3">Tarikh</th>
-                    <th className="px-4 py-3">Pegawai / Amil</th>
-                    <th className="px-4 py-3">Kategori</th>
-                    <th className="px-4 py-3">Lokasi</th>
-                    <th className="px-4 py-3 text-right">Kutipan</th>
-                    <th className="px-4 py-3 text-right">Resit</th>
-                    <th className="px-4 py-3 text-right">Komisyen</th>
-                    {isAdmin && (
-                      <th className="px-4 py-3 text-right">Tindakan</th>
-                    )}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredCommissions.map((r) => (
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                      <th className="px-4 py-3">Baris</th>
+                      <th className="px-4 py-3">Tarikh</th>
+                      <th className="px-4 py-3">Pegawai / Amil</th>
+                      <th className="px-4 py-3">Kategori</th>
+                      <th className="px-4 py-3">Lokasi</th>
+                      <th className="px-4 py-3 text-right">Kutipan</th>
+                      <th className="px-4 py-3 text-right">Resit</th>
+                      <th className="px-4 py-3 text-right">Komisyen</th>
+                      {isAdmin && (
+                        <th className="px-4 py-3 text-right">Tindakan</th>
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {paginatedCommissions.map((r) => (
                     <tr
                       key={`${r.rowIndex}-${r.timestamp}`}
                       className="transition-colors hover:bg-slate-50/70"
@@ -744,9 +778,20 @@ export function AdminDashboardView({
                       )}
                     </tr>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                  </tbody>
+                </table>
+              </div>
+              <PaginationBar
+                currentPage={safePage}
+                totalItems={filteredCommissions.length}
+                pageSize={pageSize}
+                onPageChange={setCurrentPage}
+                onPageSizeChange={(size) => {
+                  setPageSize(size);
+                  setCurrentPage(1);
+                }}
+              />
+            </>
           )
         ) : filteredPayers.length === 0 ? (
           <div className="px-6 py-14 text-center">
@@ -763,23 +808,24 @@ export function AdminDashboardView({
             </button>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-                  <th className="px-4 py-3">No. Resit</th>
-                  <th className="px-4 py-3">Pembayar</th>
-                  <th className="px-4 py-3">Jenis Zakat</th>
-                  <th className="px-4 py-3">Pegawai</th>
-                  <th className="px-4 py-3 text-right">Jumlah</th>
-                  <th className="px-4 py-3">Status</th>
-                  {isAdmin && (
-                    <th className="px-4 py-3 text-right">Tindakan</th>
-                  )}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredPayers.map((r) => (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                    <th className="px-4 py-3">No. Resit</th>
+                    <th className="px-4 py-3">Pembayar</th>
+                    <th className="px-4 py-3">Jenis Zakat</th>
+                    <th className="px-4 py-3">Pegawai</th>
+                    <th className="px-4 py-3 text-right">Jumlah</th>
+                    <th className="px-4 py-3">Status</th>
+                    {isAdmin && (
+                      <th className="px-4 py-3 text-right">Tindakan</th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {paginatedPayers.map((r) => (
                   <tr
                     key={`${r.rowIndex}-${r.receiptNo}`}
                     className="transition-colors hover:bg-slate-50/70"
@@ -850,9 +896,20 @@ export function AdminDashboardView({
                     )}
                   </tr>
                 ))}
-              </tbody>
-            </table>
-          </div>
+                </tbody>
+              </table>
+            </div>
+            <PaginationBar
+              currentPage={safePage}
+              totalItems={filteredPayers.length}
+              pageSize={pageSize}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setCurrentPage(1);
+              }}
+            />
+          </>
         )}
       </div>
 

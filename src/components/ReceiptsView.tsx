@@ -28,6 +28,7 @@ import {
   exportA4ReceiptPDF,
   exportThermalReceiptPDF,
 } from '../utils/pdfGenerator';
+import { PaginationBar } from './PaginationBar';
 
 interface ReceiptsViewProps {
   role: UserRole;
@@ -59,6 +60,8 @@ export function ReceiptsView({
   const [statusDraft, setStatusDraft] = useState<ReceiptStatus>('Disahkan');
   const [noteDraft, setNoteDraft] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(8);
 
   const scopedPayers = useMemo(() => {
     const sorted = [...payers].sort((a, b) => b.rowIndex - a.rowIndex);
@@ -78,6 +81,18 @@ export function ReceiptsView({
     });
   }, [scopedPayers, searchQuery, statusFilter]);
 
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, statusFilter, pageSize]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredReceipts.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+
+  const paginatedReceipts = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredReceipts.slice(start, start + pageSize);
+  }, [filteredReceipts, safePage, pageSize]);
+
   const selectedReceipt = useMemo(() => {
     if (filteredReceipts.length === 0) return null;
     if (selectedRowIndex !== null) {
@@ -86,8 +101,8 @@ export function ReceiptsView({
       );
       if (found) return found;
     }
-    return filteredReceipts[0];
-  }, [filteredReceipts, selectedRowIndex]);
+    return paginatedReceipts[0] || filteredReceipts[0];
+  }, [filteredReceipts, paginatedReceipts, selectedRowIndex]);
 
   useEffect(() => {
     if (selectedReceipt) {
@@ -211,61 +226,76 @@ export function ReceiptsView({
               </button>
             </div>
           ) : (
-            <div className="divide-y divide-slate-100 max-h-[640px] overflow-y-auto">
-              {filteredReceipts.map((r) => {
-                const isSelected = selectedReceipt?.rowIndex === r.rowIndex;
-                return (
-                  <button
-                    key={`${r.rowIndex}-${r.receiptNo}`}
-                    type="button"
-                    onClick={() => setSelectedRowIndex(r.rowIndex)}
-                    className={`flex w-full items-start justify-between gap-4 px-5 py-4 text-left transition-colors ${
-                      isSelected
-                        ? 'bg-emerald-50/60'
-                        : 'bg-white hover:bg-slate-50'
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 text-xs text-slate-500">
-                        <span className="font-mono font-semibold text-slate-900">
-                          {r.receiptNo}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span
-                          className={
-                            r.status === 'Disahkan'
-                              ? 'font-medium text-emerald-700'
-                              : r.status === 'Dibatalkan'
-                              ? 'font-medium text-red-600'
-                              : 'font-medium text-amber-700'
-                          }
-                        >
-                          {r.status}
-                        </span>
+            <>
+              <div className="divide-y divide-slate-100">
+                {paginatedReceipts.map((r) => {
+                  const isSelected = selectedReceipt?.rowIndex === r.rowIndex;
+                  return (
+                    <button
+                      key={`${r.rowIndex}-${r.receiptNo}`}
+                      type="button"
+                      onClick={() => setSelectedRowIndex(r.rowIndex)}
+                      className={`flex w-full items-start justify-between gap-4 px-5 py-4 text-left transition-colors ${
+                        isSelected
+                          ? 'bg-emerald-50/60'
+                          : 'bg-white hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 text-xs text-slate-500">
+                          <span className="font-mono font-semibold text-slate-900">
+                            {r.receiptNo}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className={
+                              r.status === 'Disahkan'
+                                ? 'font-medium text-emerald-700'
+                                : r.status === 'Dibatalkan'
+                                ? 'font-medium text-red-600'
+                                : 'font-medium text-amber-700'
+                            }
+                          >
+                            {r.status}
+                          </span>
+                        </div>
+                        <p className="mt-1 truncate text-sm font-semibold text-slate-900">
+                          {r.nama || 'Pembayar Tanpa Nama'}
+                        </p>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          {r.jenisZakat}
+                          <span aria-hidden="true"> · </span>
+                          <span className="font-mono">
+                            {r.noKp || 'Tiada KP'}
+                          </span>
+                          <span aria-hidden="true"> · </span>
+                          <span>{formatDisplayDateTime(r.timestamp)}</span>
+                        </p>
                       </div>
-                      <p className="mt-1 truncate text-sm font-semibold text-slate-900">
-                        {r.nama || 'Pembayar Tanpa Nama'}
-                      </p>
-                      <p className="mt-0.5 text-xs text-slate-500">
-                        {r.jenisZakat}
-                        <span aria-hidden="true"> · </span>
-                        <span className="font-mono">{r.noKp || 'Tiada KP'}</span>
-                        <span aria-hidden="true"> · </span>
-                        <span>{formatDisplayDateTime(r.timestamp)}</span>
-                      </p>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <p className="font-mono text-sm font-semibold text-slate-900 tabular-nums">
-                        {formatRM(r.jumlahBayaran)}
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-slate-500">
-                        {r.pegawai}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+                      <div className="text-right shrink-0">
+                        <p className="font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                          {formatRM(r.jumlahBayaran)}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          {r.pegawai}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+              <PaginationBar
+                currentPage={safePage}
+                totalItems={filteredReceipts.length}
+                pageSize={pageSize}
+                onPageChange={setCurrentPage}
+                onPageSizeChange={(size) => {
+                  setPageSize(size);
+                  setCurrentPage(1);
+                }}
+                pageSizeOptions={[8, 15, 30]}
+              />
+            </>
           )}
         </div>
 

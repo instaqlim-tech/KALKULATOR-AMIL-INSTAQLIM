@@ -22,6 +22,7 @@ import {
   isTimestampInDateRange,
 } from '../utils/formatters';
 import { exportCommissionLedgerPDF } from '../utils/pdfGenerator';
+import { PaginationBar } from './PaginationBar';
 
 interface CalculatorViewProps {
   role: UserRole;
@@ -65,6 +66,8 @@ export function CalculatorView({
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   useEffect(() => {
     if (defaultOfficer && !picName) {
@@ -156,6 +159,27 @@ export function CalculatorView({
     dateFrom,
     dateTo,
   ]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [
+    searchQuery,
+    officerFilter,
+    locationFilter,
+    categoryFilter,
+    dateFrom,
+    dateTo,
+    pageSize,
+    isAdmin,
+  ]);
+
+  const totalPages = Math.max(1, Math.ceil(displayedRecords.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+
+  const paginatedRecords = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return displayedRecords.slice(start, start + pageSize);
+  }, [displayedRecords, safePage, pageSize]);
 
   const hasActiveFilters =
     isAdmin &&
@@ -728,81 +752,94 @@ export function CalculatorView({
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto max-h-[680px] overflow-y-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="sticky top-0 z-10">
-                  <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-                    <th className="px-5 py-3">Pegawai &amp; Butiran</th>
-                    <th className="px-4 py-3">Lokasi</th>
-                    <th className="px-4 py-3 text-right">Kutipan</th>
-                    <th className="px-4 py-3 text-right">Komisyen</th>
-                    {isAdmin && onRequestDelete && (
-                      <th className="px-4 py-3 text-right">Tindakan</th>
-                    )}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {displayedRecords.map((entry) => (
-                    <tr
-                      key={`${entry.rowIndex}-${entry.timestamp}`}
-                      className="transition-colors hover:bg-slate-50/70"
-                    >
-                      <td className="px-5 py-3.5">
-                        <div className="font-medium text-slate-900">
-                          {entry.picName || '-'}
-                        </div>
-                        <div className="mt-0.5 text-xs text-slate-500">
-                          {entry.category || '-'}
-                          {entry.receiptCount > 0 && (
-                            <>
-                              <span aria-hidden="true"> · </span>
-                              <span>
-                                {entry.receiptCount} resit
-                                {entry.isAdditionalData ? ' (+Data)' : ''}
-                              </span>
-                            </>
-                          )}
-                          {entry.timestamp && (
-                            <>
-                              <span aria-hidden="true"> · </span>
-                              <span className="tabular-nums">
-                                {formatDisplayDateTime(entry.timestamp)}
-                              </span>
-                            </>
-                          )}
-                        </div>
-                        {entry.notes && (
-                          <p className="mt-0.5 text-xs text-slate-500">
-                            {entry.notes}
-                          </p>
-                        )}
-                      </td>
-                      <td className="px-4 py-3.5 text-xs text-slate-600 whitespace-nowrap">
-                        {entry.location || '-'}
-                      </td>
-                      <td className="px-4 py-3.5 text-right font-mono text-xs font-medium text-slate-800 tabular-nums whitespace-nowrap">
-                        {formatRM(entry.amount)}
-                      </td>
-                      <td className="px-4 py-3.5 text-right font-mono text-xs font-semibold text-emerald-700 tabular-nums whitespace-nowrap">
-                        {formatRM(entry.totalCommission)}
-                      </td>
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                      <th className="px-5 py-3">Pegawai &amp; Butiran</th>
+                      <th className="px-4 py-3">Lokasi</th>
+                      <th className="px-4 py-3 text-right">Kutipan</th>
+                      <th className="px-4 py-3 text-right">Komisyen</th>
                       {isAdmin && onRequestDelete && (
-                        <td className="px-4 py-3.5 text-right">
-                          <button
-                            type="button"
-                            onClick={() => onRequestDelete(entry)}
-                            title="Padam baris daripada Google Sheets"
-                            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </td>
+                        <th className="px-4 py-3 text-right">Tindakan</th>
                       )}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {paginatedRecords.map((entry) => (
+                      <tr
+                        key={`${entry.rowIndex}-${entry.timestamp}`}
+                        className="transition-colors hover:bg-slate-50/70"
+                      >
+                        <td className="px-5 py-3.5">
+                          <div className="font-medium text-slate-900">
+                            {entry.picName || '-'}
+                          </div>
+                          <div className="mt-0.5 text-xs text-slate-500">
+                            {entry.category || '-'}
+                            {entry.receiptCount > 0 && (
+                              <>
+                                <span aria-hidden="true"> · </span>
+                                <span>
+                                  {entry.receiptCount} resit
+                                  {entry.isAdditionalData ? ' (+Data)' : ''}
+                                </span>
+                              </>
+                            )}
+                            {entry.timestamp && (
+                              <>
+                                <span aria-hidden="true"> · </span>
+                                <span className="tabular-nums">
+                                  {formatDisplayDateTime(entry.timestamp)}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                          {entry.notes && (
+                            <p className="mt-0.5 text-xs text-slate-500">
+                              {entry.notes}
+                            </p>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 text-xs text-slate-600 whitespace-nowrap">
+                          {entry.location || '-'}
+                        </td>
+                        <td className="px-4 py-3.5 text-right font-mono text-xs font-medium text-slate-800 tabular-nums whitespace-nowrap">
+                          {formatRM(entry.amount)}
+                        </td>
+                        <td className="px-4 py-3.5 text-right font-mono text-xs font-semibold text-emerald-700 tabular-nums whitespace-nowrap">
+                          {formatRM(entry.totalCommission)}
+                        </td>
+                        {isAdmin && onRequestDelete && (
+                          <td className="px-4 py-3.5 text-right">
+                            <button
+                              type="button"
+                              onClick={() => onRequestDelete(entry)}
+                              title="Padam baris daripada Google Sheets"
+                              className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <PaginationBar
+                currentPage={safePage}
+                totalItems={displayedRecords.length}
+                pageSize={pageSize}
+                onPageChange={setCurrentPage}
+                onPageSizeChange={(size) => {
+                  setPageSize(size);
+                  setCurrentPage(1);
+                }}
+                pageSizeOptions={[10, 20, 50]}
+              />
+            </>
           )}
         </div>
       </div>
