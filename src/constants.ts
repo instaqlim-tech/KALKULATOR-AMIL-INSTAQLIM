@@ -1,8 +1,11 @@
 export const ADMIN_EMAIL = 'ideahead1430@gmail.com';
 export const AMIL_RECENT_LIMIT = 20;
 
-export const DEFAULT_APPS_SCRIPT_URL =
+export const LEGACY_APPS_SCRIPT_URL =
   'https://script.google.com/macros/s/AKfycbwQopR_rxaYtzFlKIs9tdYvgxdX3gZTdmdwXJ3-UDdprkRNzcOlKBTuR4VzaoKm4EvS/exec';
+
+export const DEFAULT_APPS_SCRIPT_URL =
+  'https://script.google.com/macros/s/AKfycbwDJwWE-F-vYvKRO1RgM-y9Px3wZo9IGQT5Fjl6j9Ej88HUCrV3af1VzmLeFejEyxpF/exec';
 
 export const PORTAL_ZAKAT_URL = 'https://stiqdat.interactivelink.site/zakat';
 export const DEFAULT_PAYER_EMAIL = 'amil.instaqlim@gmail.com';

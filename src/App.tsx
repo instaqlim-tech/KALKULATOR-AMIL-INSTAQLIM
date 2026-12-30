@@ -32,6 +32,7 @@ import {
   AMIL_ACCOUNT_HEADERS,
   AMIL_RECENT_LIMIT,
   DEFAULT_APPS_SCRIPT_URL,
+  LEGACY_APPS_SCRIPT_URL,
   ORG_NAME,
   PORTAL_ZAKAT_URL,
   STORAGE_KEY_CONFIG,
@@ -98,7 +99,11 @@ function loadSavedConfig(): SpreadsheetConfig | null {
         commissionTabName: parsed.commissionTabName || 'KOMISYEN_AMIL',
         payerTabName: parsed.payerTabName || 'DATA_PEMBAYAR',
         amilTabName: parsed.amilTabName || 'AKAUN_AMIL',
-        appsScriptUrl: parsed.appsScriptUrl ?? DEFAULT_APPS_SCRIPT_URL,
+        appsScriptUrl:
+          !parsed.appsScriptUrl ||
+          parsed.appsScriptUrl.trim() === LEGACY_APPS_SCRIPT_URL
+            ? DEFAULT_APPS_SCRIPT_URL
+            : parsed.appsScriptUrl,
         enableAppsScriptMirror: Boolean(parsed.enableAppsScriptMirror),
       };
       localStorage.setItem(STORAGE_KEY_CONFIG, JSON.stringify(migrated));
@@ -415,10 +420,35 @@ export default function App() {
         setAmilSession(null);
         setActiveNav('calculator');
       }
-    } catch {
-      setAuthNotice(
-        'Log masuk dibatalkan atau disekat. Sila benarkan tetingkap pop-up dan cuba lagi.'
-      );
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      const currentOrigin =
+        typeof window !== 'undefined' ? window.location.origin : '';
+
+      if (code === 'auth/permission-denied-on-the-service.') {
+        setAuthNotice(
+          `Akses Google Sign-In ditolak oleh sekatan Kunci API Google Cloud untuk domain "${currentOrigin}". Sila tambah "https://*.run.app/*" (atau "${currentOrigin}/*") ke senarai Website Restrictions pada Kunci API di Google Cloud Console → APIs & Services → Credentials.`
+        );
+      } else if (code === 'auth/unauthorized-domain') {
+        setAuthNotice(
+          `Domain "${window.location.hostname}" belum dibenarkan dalam Firebase Authentication → Settings → Authorized domains.`
+        );
+      } else if (code === 'auth/popup-closed-by-user') {
+        setAuthNotice(
+          'Tetingkap log masuk Google telah ditutup sebelum selesai. Sila cuba lagi.'
+        );
+      } else if (code === 'auth/popup-blocked') {
+        setAuthNotice(
+          'Tetingkap pop-up disekat oleh pelayar. Sila benarkan pop-up untuk laman ini dan cuba semula.'
+        );
+      } else {
+        setAuthNotice(
+          'Log masuk dibatalkan atau disekat. Sila benarkan tetingkap pop-up dan cuba lagi.'
+        );
+      }
     } finally {
       setIsLoggingInAdmin(false);
     }
