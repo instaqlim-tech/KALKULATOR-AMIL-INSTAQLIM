@@ -115,7 +115,7 @@ export function AmilAccountsView({
       return;
     }
     if (accounts.some((a) => a.username === uname)) {
-      onNotify('error', `Username "@${uname}" sudah wujud dalam Google Sheets`);
+      onNotify('error', `Username "@${uname}" sudah wujud dalam server`);
       return;
     }
     if (!newPicName) {
@@ -208,7 +208,7 @@ export function AmilAccountsView({
         <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 space-y-3">
           <div>
             <p className="text-xs font-semibold text-amber-900">
-              Permohonan Tempatan Menunggu Import ke Google Sheets ({localPendingAccounts.length})
+              Permohonan Tempatan Menunggu Import ke Server ({localPendingAccounts.length})
             </p>
             <p className="mt-0.5 text-xs text-amber-800">
               Akaun berikut didaftarkan pada peranti ini. Klik untuk sahkan dan simpan terus ke tab{' '}
@@ -232,7 +232,7 @@ export function AmilAccountsView({
                   className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
                 >
                   <UserCheck className="h-3.5 w-3.5" />
-                  Simpan &amp; Sahkan di Sheet
+                  Simpan &amp; Sahkan di Server
                 </button>
               </div>
             ))}
@@ -294,7 +294,7 @@ export function AmilAccountsView({
             />
           </div>
           <p className="text-xs text-slate-500">
-            Tab Google Sheet:{' '}
+            Jadual Server:{' '}
             <span className="font-mono font-semibold text-slate-800">
               {amilTabName}
             </span>{' '}
@@ -411,7 +411,7 @@ export function AmilAccountsView({
                         <button
                           type="button"
                           onClick={() => onRequestDeleteAccount(acc)}
-                          title="Padam akaun amil daripada Google Sheets"
+                          title="Padam akaun amil daripada server"
                           className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -452,7 +452,7 @@ export function AmilAccountsView({
                   Daftar Akaun Amil Dilantik
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Disimpan terus ke tab {amilTabName} di Google Sheets
+                  Disimpan terus ke {amilTabName} di server
                 </p>
               </div>
               <button

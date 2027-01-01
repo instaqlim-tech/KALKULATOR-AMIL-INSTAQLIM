@@ -66,7 +66,7 @@ export function SettingsView({
   const handleInspectSheet = async () => {
     const id = extractSpreadsheetId(sheetInput);
     if (!id) {
-      onNotify('error', 'Masukkan URL atau ID Google Sheet yang sah');
+      onNotify('error', 'Masukkan URL atau ID server yang sah');
       return;
     }
     setIsChecking(true);
@@ -94,7 +94,7 @@ export function SettingsView({
       }
       onNotify(
         'success',
-        'Metadata hamparan dikemaskini',
+        'Metadata server dikemaskini',
         `${meta.title} (${meta.tabs.length} tab ditemui)`
       );
     } catch (err: unknown) {
@@ -104,7 +104,7 @@ export function SettingsView({
       }
       onNotify(
         'error',
-        'Gagal membaca Google Sheet',
+        'Gagal membaca server',
         err instanceof Error ? err.message : undefined
       );
     } finally {
@@ -171,7 +171,7 @@ export function SettingsView({
         },
         currentTabs
       );
-      onNotify('success', 'Tetapan Google Sheets berjaya disimpan');
+      onNotify('success', 'Tetapan server berjaya disimpan');
     } catch (err: unknown) {
       if (err instanceof Error && err.name === 'AuthExpiredError') {
         onAuthExpired();
@@ -211,7 +211,7 @@ export function SettingsView({
       );
       onNotify(
         'success',
-        'Hamparan baharu berjaya dicipta dan disambungkan',
+        'Server baharu berjaya dicipta dan disambungkan',
         created.title
       );
     } catch (err: unknown) {
@@ -221,7 +221,7 @@ export function SettingsView({
       }
       onNotify(
         'error',
-        'Gagal mencipta Google Sheet baharu',
+        'Gagal mencipta server baharu',
         err instanceof Error ? err.message : undefined
       );
     } finally {
@@ -236,7 +236,7 @@ export function SettingsView({
       onNotify(
         'success',
         'Kod Apps Script (Code.gs) berjaya disalin',
-        'Tampal ke Extensions → Apps Script pada Google Sheet anda dan klik Deploy.'
+        'Tampal ke Extensions → Apps Script pada server anda dan klik Deploy.'
       );
       setTimeout(() => setCopiedCode(false), 2500);
     } catch {
@@ -256,7 +256,7 @@ export function SettingsView({
             <FileSpreadsheet className="h-5 w-5 text-emerald-700" />
             <div>
               <h2 className="text-base font-semibold text-slate-900">
-                Sambungan Google Sheets
+                Sambungan Server
               </h2>
               <p className="text-xs text-slate-500">{sheetTitle}</p>
             </div>
@@ -268,14 +268,14 @@ export function SettingsView({
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-800 whitespace-nowrap"
           >
-            Buka Hamparan
+            Buka Server
             <ExternalLink className="h-3.5 w-3.5" />
           </a>
         </div>
 
         <div>
           <label className="block text-xs font-semibold text-slate-700">
-            ID atau URL Google Sheet
+            ID atau URL Server
           </label>
           <div className="mt-1.5 flex gap-2">
             <input
@@ -408,7 +408,7 @@ export function SettingsView({
             ) : (
               <FolderPlus className="h-3.5 w-3.5" />
             )}
-            Cipta Google Sheet Baharu
+            Cipta Server Baharu
           </button>
 
           <button
@@ -437,7 +437,7 @@ export function SettingsView({
               </h3>
               <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
                 Tampal kod ini ke <strong>Extensions → Apps Script</strong> pada
-                Google Sheet anda, kemudian klik{' '}
+                server anda, kemudian klik{' '}
                 <strong>Deploy → New deployment → Web app</strong> (Execute as:{' '}
                 <em>Me</em>, Who has access: <em>Anyone</em>) dan tampal URL Web
                 App di atas supaya semua amil dilantik boleh log masuk dari

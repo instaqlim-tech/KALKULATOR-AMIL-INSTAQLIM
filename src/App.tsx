@@ -97,7 +97,7 @@ function loadSavedConfig(): SpreadsheetConfig | null {
     if (parsed?.spreadsheetId) {
       const migrated: SpreadsheetConfig = {
         spreadsheetId: parsed.spreadsheetId,
-        spreadsheetTitle: parsed.spreadsheetTitle || 'Hamparan Google Sheets',
+        spreadsheetTitle: parsed.spreadsheetTitle || 'Server Rekod Amil',
         commissionTabName: parsed.commissionTabName || 'KOMISYEN_AMIL',
         payerTabName: parsed.payerTabName || 'DATA_PEMBAYAR',
         amilTabName: parsed.amilTabName || 'AKAUN_AMIL',
@@ -134,7 +134,7 @@ const ADMIN_NAV_ITEMS: NavItemDef[] = [
   {
     id: 'admin',
     label: 'Papan Pemuka Pentadbir',
-    breadcrumb: 'Dashboard Pentadbir · Data Penuh Google Sheets',
+    breadcrumb: 'Dashboard Pentadbir · Data Penuh Server',
     icon: Table2,
   },
   {
@@ -163,8 +163,8 @@ const ADMIN_NAV_ITEMS: NavItemDef[] = [
   },
   {
     id: 'settings',
-    label: 'Tetapan & Apps Script',
-    breadcrumb: 'Dashboard Pentadbir · Tetapan Google Sheets',
+    label: 'Tetapan Server',
+    breadcrumb: 'Dashboard Pentadbir · Tetapan Server',
     icon: Settings,
   },
 ];
@@ -260,7 +260,7 @@ export default function App() {
     setAdminUser(null);
     setToken(null);
     setAuthNotice(
-      'Sesi akses Google Sheets pentadbir anda telah tamat. Sila log masuk semula untuk meneruskan.'
+      'Sesi akses server pentadbir anda telah tamat. Sila log masuk semula untuk meneruskan.'
     );
   }, []);
 
@@ -370,9 +370,9 @@ export default function App() {
         const msg =
           err instanceof Error
             ? err.message
-            : 'Gagal memuatkan data daripada Google Sheets.';
+            : 'Gagal memuatkan data daripada server.';
         setSyncError(msg);
-        pushToast('error', 'Ralat penyegerakan Google Sheets', msg);
+        pushToast('error', 'Ralat penyegerakan server', msg);
       } finally {
         setIsSyncing(false);
       }
@@ -564,7 +564,7 @@ export default function App() {
         }
         pushToast(
           'error',
-          'Gagal menyimpan rekod ke Google Sheets',
+          'Gagal menyimpan rekod ke server',
           err instanceof Error ? err.message : undefined
         );
       }
@@ -683,8 +683,8 @@ export default function App() {
     if (activeRole !== 'admin' || !config || !token) return;
     setConfirmDialog({
       isOpen: true,
-      title: 'Sahkan Kemaskini Rekod di Google Sheets?',
-      description: `Anda akan menulis semula Baris #${updated.rowIndex} pada tab "${config.commissionTabName}".`,
+      title: 'Sahkan Kemaskini Rekod di Server?',
+      description: `Anda akan menulis semula Baris #${updated.rowIndex} pada "${config.commissionTabName}".`,
       details: [
         `Pegawai: ${updated.picName}`,
         `Kategori & Lokasi: ${updated.category} · ${updated.location}`,
@@ -715,7 +715,7 @@ export default function App() {
           }
           pushToast(
             'error',
-            'Gagal mengemaskini baris Google Sheets',
+            'Gagal mengemaskini rekod server',
             err instanceof Error ? err.message : undefined
           );
         }
@@ -729,7 +729,7 @@ export default function App() {
     if (!tabMeta) {
       pushToast(
         'error',
-        'Metadata tab tidak ditemui',
+        'Metadata jadual tidak ditemui',
         'Sila klik Segerak semula sebelum memadam baris.'
       );
       return;
@@ -737,8 +737,8 @@ export default function App() {
 
     setConfirmDialog({
       isOpen: true,
-      title: 'Padam Rekod daripada Google Sheets?',
-      description: `Tindakan ini akan memadam Baris #${record.rowIndex} secara kekal daripada tab "${config.commissionTabName}".`,
+      title: 'Padam Rekod daripada Server?',
+      description: `Tindakan ini akan memadam Baris #${record.rowIndex} secara kekal daripada "${config.commissionTabName}".`,
       details: [
         `Pegawai: ${record.picName}`,
         `Kategori & Lokasi: ${record.category} · ${record.location}`,
@@ -758,7 +758,7 @@ export default function App() {
           );
           pushToast(
             'success',
-            'Baris telah dipadam daripada Google Sheets',
+            'Rekod telah dipadam daripada server',
             `${record.picName} · ${formatRM(record.amount)}`
           );
           await syncAllSheetData(config, token);
@@ -782,7 +782,7 @@ export default function App() {
     setConfirmDialog({
       isOpen: true,
       title: 'Sahkan Kemaskini Data Pembayar?',
-      description: `Anda akan mengemaskini Baris #${updated.rowIndex} pada tab "${config.payerTabName}" di Google Sheets.`,
+      description: `Anda akan mengemaskini Baris #${updated.rowIndex} pada "${config.payerTabName}" di server.`,
       details: [
         `No. Resit: ${updated.receiptNo}`,
         `Pembayar: ${updated.nama} (${updated.jenisZakat})`,
@@ -919,7 +919,7 @@ export default function App() {
     setConfirmDialog({
       isOpen: true,
       title: 'Sahkan Kemaskini Akaun Amil?',
-      description: `Anda akan mengemaskini Baris #${updated.rowIndex} pada tab "${amilTab}" di Google Sheets.`,
+      description: `Anda akan mengemaskini Baris #${updated.rowIndex} pada "${amilTab}" di server.`,
       details: [
         summaryLabel,
         `Pegawai: ${updated.picName} (@${updated.username})`,
@@ -963,7 +963,7 @@ export default function App() {
     if (!tabMeta) {
       pushToast(
         'error',
-        'Metadata tab AKAUN_AMIL tidak ditemui',
+        'Metadata jadual AKAUN_AMIL tidak ditemui',
         'Sila klik Segerak semula sebelum memadam baris.'
       );
       return;
@@ -971,8 +971,8 @@ export default function App() {
 
     setConfirmDialog({
       isOpen: true,
-      title: 'Padam Akaun Amil daripada Google Sheets?',
-      description: `Tindakan ini akan memadam Baris #${account.rowIndex} secara kekal daripada tab "${amilTab}".`,
+      title: 'Padam Akaun Amil daripada Server?',
+      description: `Tindakan ini akan memadam Baris #${account.rowIndex} secara kekal daripada "${amilTab}".`,
       details: [
         `Username: @${account.username}`,
         `Pegawai: ${account.picName}`,
@@ -1032,7 +1032,7 @@ export default function App() {
       );
       pushToast(
         'success',
-        'Akaun amil disimpan & disahkan di Google Sheets',
+        'Akaun amil disimpan & disahkan di server',
         `@${account.username} · ${account.picName}`
       );
       await syncAllSheetData(config, token);
@@ -1298,7 +1298,7 @@ export default function App() {
                 <span className="hidden text-slate-300 sm:inline">/</span>
                 <h1 className="truncate font-display text-sm font-semibold text-slate-900 sm:text-base">
                   {isAdmin && !config
-                    ? 'Sambungan Google Sheets'
+                    ? 'Sambungan Server'
                     : activeNavMeta.breadcrumb}
                 </h1>
               </div>

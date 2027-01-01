@@ -214,7 +214,7 @@ export function PayerDirectoryView({
             <p className="text-sm font-medium text-slate-700">
               {hasFilters
                 ? 'Tiada rekod pembayar sepadan dengan carian anda.'
-                : 'Tiada data pembayar lagi dalam Google Sheets.'}
+                : 'Tiada data pembayar lagi dalam server.'}
             </p>
             <p className="mt-1 text-xs text-slate-500">
               {hasFilters

@@ -54,7 +54,7 @@ export function SheetSetupGate({
     e.preventDefault();
     const id = extractSpreadsheetId(urlInput);
     if (!id) {
-      onNotify('error', 'URL atau ID Google Sheet diperlukan');
+      onNotify('error', 'URL atau ID server diperlukan');
       return;
     }
 
@@ -81,8 +81,8 @@ export function SheetSetupGate({
       setAmilTab(amilMatch);
       onNotify(
         'success',
-        'Hamparan berjaya ditemui',
-        `${meta.title} (${meta.tabs.length} tab dikesan)`
+        'Server berjaya ditemui',
+        `${meta.title} (${meta.tabs.length} jadual dikesan)`
       );
     } catch (err: unknown) {
       if (err instanceof Error && err.name === 'AuthExpiredError') {
@@ -91,7 +91,7 @@ export function SheetSetupGate({
       }
       onNotify(
         'error',
-        'Gagal mengakses Google Sheet',
+        'Gagal mengakses server',
         err instanceof Error
           ? err.message
           : 'Pastikan URL/ID tepat dan akaun Google anda mempunyai akses suntingan.'
@@ -179,8 +179,8 @@ export function SheetSetupGate({
       );
       onNotify(
         'success',
-        'Google Sheet baharu berjaya dicipta',
-        'Tab KOMISYEN_AMIL, DATA_PEMBAYAR dan AKAUN_AMIL telah disediakan.'
+        'Server baharu berjaya dicipta',
+        'Jadual KOMISYEN_AMIL, DATA_PEMBAYAR dan AKAUN_AMIL telah disediakan.'
       );
       onConfigured(
         {
@@ -201,7 +201,7 @@ export function SheetSetupGate({
       }
       onNotify(
         'error',
-        'Gagal mencipta Google Sheet baharu',
+        'Gagal mencipta server baharu',
         err instanceof Error ? err.message : undefined
       );
     } finally {
@@ -216,12 +216,12 @@ export function SheetSetupGate({
           Langkah Sambungan Pangkalan Data Pentadbir
         </p>
         <h2 className="mt-1.5 text-2xl font-bold tracking-tight text-slate-900">
-          Sambungkan Google Sheet Rekod Amil
+          Sambungkan Server Rekod Amil
         </h2>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600">
-          Sambungkan hamparan Google Sheets sedia ada bagi mengakses keseluruhan
-          rekod kutipan dan mengurus akaun amil, atau cipta hamparan baharu yang
-          dilengkapi 3 tab piawai.
+          Sambungkan server sedia ada bagi mengakses keseluruhan
+          rekod kutipan dan mengurus akaun amil, atau cipta server baharu yang
+          dilengkapi 3 jadual piawai.
         </p>
       </div>
 
@@ -231,12 +231,12 @@ export function SheetSetupGate({
             <div className="flex items-center gap-2.5">
               <Link2 className="h-5 w-5 text-emerald-700" />
               <h3 className="text-base font-semibold text-slate-900">
-                Sambung Google Sheet Sedia Ada
+                Sambung Server Sedia Ada
               </h3>
             </div>
             <p className="mt-2 text-xs leading-relaxed text-slate-600">
-              Tampal pautan penuh atau ID Google Sheet anda. Sistem akan membaca
-              senarai tab sebenar secara automatik.
+              Tampal pautan penuh atau ID server anda. Sistem akan membaca
+              senarai jadual sebenar secara automatik.
             </p>
 
             <form onSubmit={handleInspect} className="mt-5 space-y-3">
@@ -245,14 +245,14 @@ export function SheetSetupGate({
                   htmlFor="sheet-url-input"
                   className="block text-xs font-semibold text-slate-700"
                 >
-                  Pautan atau ID Google Sheet
+                  Pautan atau ID Server
                 </label>
                 <input
                   id="sheet-url-input"
                   type="text"
                   value={urlInput}
                   onChange={(e) => setUrlInput(e.target.value)}
-                  placeholder="https://docs.google.com/spreadsheets/d/..."
+                  placeholder="Masukkan URL atau ID server..."
                   className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/15"
                 />
               </div>
@@ -264,12 +264,12 @@ export function SheetSetupGate({
                 {isInspecting ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Memeriksa hamparan...
+                    Memeriksa server...
                   </>
                 ) : (
                   <>
                     <FileSpreadsheet className="h-4 w-4" />
-                    Imbas Tab Google Sheet
+                    Imbas Jadual Server
                   </>
                 )}
               </button>
@@ -278,7 +278,7 @@ export function SheetSetupGate({
             {inspectedId && tabs.length > 0 && (
               <div className="mt-5 space-y-3 border-t border-slate-200 pt-5">
                 <div className="text-xs text-slate-600">
-                  Hamparan:{' '}
+                  Server:{' '}
                   <span className="font-semibold text-slate-900">
                     {inspectedTitle}
                   </span>
@@ -357,7 +357,7 @@ export function SheetSetupGate({
                     </>
                   ) : (
                     <>
-                      Gunakan Hamparan Ini
+                      Gunakan Server Ini
                       <ArrowRight className="h-4 w-4" />
                     </>
                   )}
@@ -372,12 +372,12 @@ export function SheetSetupGate({
             <div className="flex items-center gap-2.5">
               <FolderPlus className="h-5 w-5 text-emerald-700" />
               <h3 className="text-base font-semibold text-slate-900">
-                Cipta Google Sheet Baharu
+                Cipta Server Baharu
               </h3>
             </div>
             <p className="mt-2 text-xs leading-relaxed text-slate-600">
-              Mulakan pangkalan data baharu terus di Google Drive anda lengkap
-              dengan tiga tab piawai:
+              Mulakan pangkalan data baharu terus di server anda lengkap
+              dengan tiga jadual piawai:
             </p>
 
             <div className="mt-4 space-y-2 border-y border-slate-100 py-3.5 text-xs text-slate-700">
@@ -406,7 +406,7 @@ export function SheetSetupGate({
                 htmlFor="new-sheet-title"
                 className="block text-xs font-semibold text-slate-700"
               >
-                Nama Hamparan Baharu
+                Nama Server Baharu
               </label>
               <input
                 id="new-sheet-title"
@@ -427,7 +427,7 @@ export function SheetSetupGate({
             {isCreating ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Mencipta Google Sheet...
+                Mencipta Server...
               </>
             ) : (
               <>

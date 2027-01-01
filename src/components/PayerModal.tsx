@@ -418,7 +418,7 @@ export function PayerModal({
               Rekod Data Pembayar &amp; Resit Digital
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Simpan maklumat pembayar ke Google Sheets dan jana resit PDF
+              Simpan maklumat pembayar ke server dan jana resit PDF
             </p>
           </div>
           <button
@@ -852,7 +852,7 @@ export function PayerModal({
               {isSaving ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  Menyimpan ke Sheet...
+                  Menyimpan ke server...
                 </>
               ) : (
                 'Simpan & Jana Resit PDF'

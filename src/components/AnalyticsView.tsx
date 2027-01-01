@@ -104,7 +104,7 @@ export function AnalyticsView({
     if (dateFrom || dateTo) {
       parts.push(`Tarikh: ${dateFrom || 'Awal'} hingga ${dateTo || 'Terkini'}`);
     }
-    return parts.length > 0 ? parts.join(' | ') : 'Semua Rekod Google Sheets';
+    return parts.length > 0 ? parts.join(' | ') : 'Semua Rekod Server';
   }, [isAdmin, officerFilter, locationFilter, dateFrom, dateTo]);
 
   const kpis = useMemo(() => {
@@ -211,7 +211,7 @@ export function AnalyticsView({
           <div>
             <p className="text-sm font-semibold text-slate-900">
               {isAdmin
-                ? 'Analitik Keseluruhan Google Sheets'
+                ? 'Analitik Keseluruhan Server'
                 : `Analitik Ringkas (${AMIL_RECENT_LIMIT} Rekod Terkini)`}
             </p>
             <p className="text-xs text-slate-500">
@@ -614,7 +614,7 @@ export function AnalyticsView({
               Pecahan Jenis Zakat &amp; Sumbangan
             </h3>
             <p className="mt-0.5 text-xs text-slate-500">
-              Berdasarkan rekod pembayar dan resit digital dalam Google Sheets
+              Berdasarkan rekod pembayar dan resit digital dalam server
             </p>
             {byZakatType.length > 0 ? (
               <div className="mt-5 grid grid-cols-1 items-center gap-4 sm:grid-cols-12">

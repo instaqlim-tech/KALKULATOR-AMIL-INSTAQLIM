@@ -202,7 +202,7 @@ export function CalculatorView({
       parts.push(`Tarikh: ${dateFrom || 'Awal'} hingga ${dateTo || 'Terkini'}`);
     }
     if (searchQuery.trim()) parts.push(`Carian: "${searchQuery.trim()}"`);
-    return parts.length > 0 ? parts.join(' | ') : 'Semua Rekod Google Sheets';
+    return parts.length > 0 ? parts.join(' | ') : 'Semua Rekod Server';
   }, [
     isAdmin,
     officerFilter,
@@ -282,7 +282,7 @@ export function CalculatorView({
           </p>
           <p className="mt-1 text-xs text-slate-500 tabular-nums">
             {isAdmin
-              ? `${displayedRecords.length} daripada ${records.length} rekod dalam Google Sheets`
+              ? `${displayedRecords.length} daripada ${records.length} rekod dalam server`
               : `${displayedRecords.length} rekod terkini dipaparkan (had ${AMIL_RECENT_LIMIT})`}
           </p>
         </div>
@@ -324,7 +324,7 @@ export function CalculatorView({
                 Tambah Rekod Sumbangan
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
-                Disimpan terus ke Google Sheets rasmi YPJN - INSTAQLIM
+                Disimpan terus ke server rasmi YPJN - INSTAQLIM
               </p>
             </div>
             <button
@@ -572,12 +572,12 @@ export function CalculatorView({
               {isSubmitting ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  Menyimpan ke Google Sheets...
+                  Menyimpan ke server...
                 </>
               ) : (
                 <>
                   <Plus className="h-4 w-4" />
-                  Kira &amp; Simpan ke Google Sheets
+                  Kira &amp; Simpan ke Server
                 </>
               )}
             </button>
@@ -593,7 +593,7 @@ export function CalculatorView({
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
                 {isAdmin
-                  ? `Paparan Pentadbir · Keseluruhan ${records.length} rekod Google Sheets (${displayedRecords.length} dipaparkan)`
+                  ? `Paparan Pentadbir · Keseluruhan ${records.length} rekod server (${displayedRecords.length} dipaparkan)`
                   : `Paparan Amil · Had ${AMIL_RECENT_LIMIT} rekod kutipan terkini`}
               </p>
             </div>
@@ -816,7 +816,7 @@ export function CalculatorView({
                             <button
                               type="button"
                               onClick={() => onRequestDelete(entry)}
-                              title="Padam baris daripada Google Sheets"
+                              title="Padam baris daripada server"
                               className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
                             >
                               <Trash2 className="h-4 w-4" />

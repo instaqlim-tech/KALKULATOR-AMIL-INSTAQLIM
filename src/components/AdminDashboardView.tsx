@@ -218,7 +218,7 @@ export function AdminDashboardView({
       parts.push(`Tarikh: ${dateFrom || 'Awal'} hingga ${dateTo || 'Terkini'}`);
     }
     if (searchQuery.trim()) parts.push(`Carian: "${searchQuery.trim()}"`);
-    return parts.length > 0 ? parts.join(' | ') : 'Semua Rekod Google Sheets';
+    return parts.length > 0 ? parts.join(' | ') : 'Semua Rekod Server';
   }, [
     isAdmin,
     activeTab,
@@ -422,7 +422,7 @@ export function AdminDashboardView({
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
             >
               <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
-              Buka Google Sheet
+              Buka Server
               <ExternalLink className="h-3 w-3 text-slate-400" />
             </a>
           )}
@@ -757,7 +757,7 @@ export function AdminDashboardView({
                               <button
                                 type="button"
                                 onClick={() => setEditingCommission({ ...r })}
-                                title="Kemaskini baris ini di Google Sheets"
+                                title="Kemaskini baris ini di server"
                                 className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
                               >
                                 <Pencil className="h-4 w-4" />
@@ -767,7 +767,7 @@ export function AdminDashboardView({
                               <button
                                 type="button"
                                 onClick={() => onRequestDeleteCommission(r)}
-                                title="Padam baris ini di Google Sheets"
+                                title="Padam baris ini di server"
                                 className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
                               >
                                 <Trash2 className="h-4 w-4" />
@@ -875,7 +875,7 @@ export function AdminDashboardView({
                             <button
                               type="button"
                               onClick={() => setEditingPayer({ ...r })}
-                              title="Kemaskini data pembayar di Google Sheets"
+                              title="Kemaskini data pembayar di server"
                               className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
                             >
                               <Pencil className="h-4 w-4" />
@@ -885,7 +885,7 @@ export function AdminDashboardView({
                             <button
                               type="button"
                               onClick={() => onRequestDeletePayer(r)}
-                              title="Padam baris pembayar di Google Sheets"
+                              title="Padam baris pembayar di server"
                               className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
                             >
                               <Trash2 className="h-4 w-4" />

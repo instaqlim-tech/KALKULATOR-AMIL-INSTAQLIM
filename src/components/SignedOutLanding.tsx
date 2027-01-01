@@ -148,7 +148,7 @@ export function SignedOutLanding({
                     Dashboard Pentadbir Penuh
                   </h2>
                   <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
-                    Akses keseluruhan rekod Google Sheets, carian, penapisan
+                    Akses keseluruhan rekod server, carian, penapisan
                     tarikh/pegawai/lokasi, kemaskini baris dan pengesahan amil.
                   </p>
                 </div>
@@ -416,7 +416,7 @@ export function SignedOutLanding({
                     <span className="font-mono font-semibold text-slate-800">
                       {ADMIN_EMAIL}
                     </span>
-                    ) untuk mengakses keseluruhan data Google Sheets, pengesahan
+                    ) untuk mengakses keseluruhan data server, pengesahan
                     akaun amil dan laporan penuh.
                   </p>
 
@@ -464,8 +464,8 @@ export function SignedOutLanding({
                   </div>
 
                   <p className="mt-5 border-t border-slate-100 pt-4 text-xs leading-relaxed text-slate-500">
-                    Hanya pentadbir yang dibenarkan boleh mengemaskini baris
-                    Google Sheets, menapis rekod keseluruhan dan mengesahkan
+                    Hanya pentadbir yang dibenarkan boleh mengemaskini rekod
+                    server, menapis rekod keseluruhan dan mengesahkan
                     akaun amil baharu.
                   </p>
                 </div>

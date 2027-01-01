@@ -1,6 +1,6 @@
 {
   "name": "Sistem Rekod Amil — YPJN INSTAQLIM",
-  "description": "Sistem pengurusan kutipan zakat, kalkulator komisyen amil, papan pemuka pentadbir Google Sheets, analitik kutipan, eksport laporan PDF, dan modul resit digital untuk YPJN - INSTAQLIM.",
+  "description": "Sistem pengurusan kutipan zakat, kalkulator komisyen amil, papan pemuka pentadbir server, analitik kutipan, eksport laporan PDF, dan modul resit digital untuk YPJN - INSTAQLIM.",
   "requestFramePermissions": ["camera"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

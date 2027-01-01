@@ -55,7 +55,7 @@ export const googleSignIn = async (): Promise<{
     const result = await signInWithPopup(auth, provider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
-      throw new Error('Gagal mendapatkan token akses Google Sheets.');
+      throw new Error('Gagal mendapatkan token akses server.');
     }
 
     cachedAccessToken = credential.accessToken;

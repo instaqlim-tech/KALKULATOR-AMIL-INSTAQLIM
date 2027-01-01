@@ -55,7 +55,7 @@ async function sheetsFetch(
   }
 
   if (!res.ok) {
-    let errorMessage = `Ralat Google Sheets (${res.status})`;
+    let errorMessage = `Ralat server (${res.status})`;
     try {
       const errBody = await res.json();
       if (errBody?.error?.message) {
@@ -95,7 +95,7 @@ export async function fetchSpreadsheetMetadata(
   );
 
   return {
-    title: data.properties?.title || 'Hamparan Google Sheets',
+    title: data.properties?.title || 'Server Rekod Amil',
     tabs,
   };
 }
