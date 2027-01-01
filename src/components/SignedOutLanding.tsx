@@ -114,18 +114,17 @@ export function SignedOutLanding({
         <div className="grid w-full grid-cols-1 items-stretch gap-10 lg:grid-cols-12">
           {/* Left Context Column */}
           <div className="flex flex-col justify-center lg:col-span-7">
-            <p className="text-xs font-medium tracking-wide text-emerald-700">
+            <p className="text-xs font-bold tracking-wide text-emerald-700">
               {ORG_NAME} · Akses Khusus Amil Dilantik &amp; Pentadbir
             </p>
             <h1 className="mt-3 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl lg:text-[40px] lg:leading-[1.14]">
-              Pengurusan rekod amil yang selamat, tersusun dan disahkan pentadbir
+              PORTAL RASMI AMIL INSTAQLIM: Mengurus Amanah Berintegriti
             </h1>
             <p className="mt-4 max-w-xl text-base leading-relaxed text-slate-600">
-              Amil yang dilantik log masuk menggunakan nama pengguna dan kata
-              laluan yang disahkan untuk mengakses kalkulator komisyen, resit
-              digital serta 20 rekod kutipan terkini. Pentadbir log masuk
-              menggunakan akaun Google untuk mengurus keseluruhan Google Sheets,
-              penapisan data penuh, laporan PDF dan pengesahan akaun amil.
+              Sistem ini adalah sistem yang khas dibangunkan untuk kemudahan
+              para amil IPIS INSTAQLIM dan pegawai YPJN yang dilantik bagi
+              mengurus rekod kutipan zakat dan sumbangan. Sistem ini juga
+              mempunyai fitur asas kewangan serta rekod data pembayar
             </p>
 
             <div className="mt-8 grid grid-cols-1 gap-x-8 gap-y-5 border-t border-slate-200 pt-7 sm:grid-cols-2">
