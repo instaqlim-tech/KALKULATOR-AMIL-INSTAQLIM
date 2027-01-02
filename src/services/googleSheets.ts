@@ -13,6 +13,10 @@ import type {
   ReceiptStatus,
   SheetTabInfo,
 } from '../types';
+import {
+  formatCommissionCancelCell,
+  parseCommissionCancelCell,
+} from '../utils/formatters';
 
 const SHEETS_API_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
 
@@ -132,7 +136,7 @@ export async function createAmilSpreadsheet(
         valueInputOption: 'USER_ENTERED',
         data: [
           {
-            range: `${escapeSheetTitle(DEFAULT_COMMISSION_TAB)}!A1:K1`,
+            range: `${escapeSheetTitle(DEFAULT_COMMISSION_TAB)}!A1:L1`,
             values: [COMMISSION_HEADERS],
           },
           {
@@ -241,6 +245,7 @@ interface CommissionColMap {
   isAdditionalData: number;
   totalCommission: number;
   notes: number;
+  cancelStatus: number;
 }
 
 /**
@@ -346,6 +351,14 @@ function resolveCommissionColumnMap(headers: string[]): CommissionColMap {
     'location',
     'kaunter',
   ]);
+  const cancelStatus = claim([
+    'statuspembatalan',
+    'statusbatal',
+    'statusrekod',
+    'permohonanbatal',
+    'cancelstatus',
+    'deleterequest',
+  ]);
   const notes = claim(['catatan', 'notes', 'nota', 'remark']);
 
   // Safe secondary fallbacks on remaining unused columns only
@@ -368,6 +381,7 @@ function resolveCommissionColumnMap(headers: string[]): CommissionColMap {
     isAdditionalData,
     totalCommission,
     notes,
+    cancelStatus,
   };
 }
 
@@ -424,6 +438,7 @@ async function fetchAndEnsureCommissionHeaders(
   if (colMap.isAdditionalData === -1) missingHeaders.push('Data Tambahan');
   if (colMap.totalCommission === -1) missingHeaders.push('Jumlah Komisyen (RM)');
   if (colMap.notes === -1) missingHeaders.push('Catatan');
+  if (colMap.cancelStatus === -1) missingHeaders.push('Status Pembatalan');
 
   if (missingHeaders.length > 0) {
     const startCol = colIndexToLetter(existing.length);
@@ -475,6 +490,14 @@ function buildCommissionRowForHeaders(
   setIfValid(colMap.isAdditionalData, record.isAdditionalData ? 'Ya' : 'Tidak');
   setIfValid(colMap.totalCommission, Number(record.totalCommission.toFixed(2)));
   setIfValid(colMap.notes, record.notes);
+  setIfValid(
+    colMap.cancelStatus,
+    formatCommissionCancelCell(
+      record.deleteRequestStatus,
+      record.deleteRequestReason,
+      record.deleteRequestedBy
+    )
+  );
 
   return row;
 }
@@ -526,6 +549,10 @@ export async function fetchCommissionRecords(
       receiptCount = Math.round(receiptFee / (isAdditionalData ? 1.5 : 0.5));
     }
 
+    const cancelParsed = parseCommissionCancelCell(
+      getCell(row, colMap.cancelStatus)
+    );
+
     records.push({
       rowIndex: i + 1,
       timestamp: getCell(row, colMap.timestamp),
@@ -539,6 +566,9 @@ export async function fetchCommissionRecords(
       isAdditionalData,
       totalCommission,
       notes: getCell(row, colMap.notes),
+      deleteRequestStatus: cancelParsed.deleteRequestStatus,
+      deleteRequestReason: cancelParsed.deleteRequestReason,
+      deleteRequestedBy: cancelParsed.deleteRequestedBy,
     });
   }
 
@@ -577,7 +607,12 @@ export async function fetchPayerReceiptRecords(
   const idxStatus = findColIndex(headers, ['statusresit', 'status'], 11);
   const idxCatatan = findColIndex(headers, ['catatanpengesahan', 'catatan', 'notes'], 12);
 
-  const validStatuses: ReceiptStatus[] = ['Notifikasi Dijana', 'Disahkan', 'Dibatalkan'];
+  const validStatuses: ReceiptStatus[] = [
+    'Notifikasi Dijana',
+    'Disahkan',
+    'Mohon Batal',
+    'Dibatalkan',
+  ];
 
   const records: PayerReceiptRecord[] = [];
   for (let i = 1; i < values.length; i++) {

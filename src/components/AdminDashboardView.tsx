@@ -1,4 +1,7 @@
 import {
+  AlertTriangle,
+  Ban,
+  Check,
   Download,
   ExternalLink,
   FileSpreadsheet,
@@ -7,6 +10,7 @@ import {
   RotateCcw,
   Search,
   Trash2,
+  Undo2,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -46,8 +50,12 @@ interface AdminDashboardViewProps {
   onRefresh: () => void;
   onRequestUpdateCommission?: (updated: CommissionRecord) => void;
   onRequestDeleteCommission?: (record: CommissionRecord) => void;
+  onRejectDeleteCommission?: (record: CommissionRecord) => void;
+  onRequestCancelCommission?: (record: CommissionRecord) => void;
   onRequestUpdatePayer?: (updated: PayerReceiptRecord) => void;
   onRequestDeletePayer?: (record: PayerReceiptRecord) => void;
+  onRejectDeletePayer?: (record: PayerReceiptRecord) => void;
+  onRequestCancelPayer?: (record: PayerReceiptRecord) => void;
   onOpenNewPayerModal: () => void;
 }
 
@@ -60,8 +68,12 @@ export function AdminDashboardView({
   onRefresh,
   onRequestUpdateCommission,
   onRequestDeleteCommission,
+  onRejectDeleteCommission,
+  onRequestCancelCommission,
   onRequestUpdatePayer,
   onRequestDeletePayer,
+  onRejectDeletePayer,
+  onRequestCancelPayer,
   onOpenNewPayerModal,
 }: AdminDashboardViewProps) {
   const isAdmin = role === 'admin';
@@ -73,6 +85,7 @@ export function AdminDashboardView({
   const [categoryOrZakatFilter, setCategoryOrZakatFilter] = useState('ALL');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [pendingDeleteOnly, setPendingDeleteOnly] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
 
@@ -101,9 +114,25 @@ export function AdminDashboardView({
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [scopedCommissions]);
 
+  const pendingCommCount = useMemo(
+    () =>
+      scopedCommissions.filter((r) => r.deleteRequestStatus === 'Mohon Batal')
+        .length,
+    [scopedCommissions]
+  );
+
+  const pendingPayerCount = useMemo(
+    () => scopedPayers.filter((r) => r.status === 'Mohon Batal').length,
+    [scopedPayers]
+  );
+
+  const totalPendingDeleteCount = pendingCommCount + pendingPayerCount;
+
   const filteredCommissions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return scopedCommissions.filter((r) => {
+      if (pendingDeleteOnly && r.deleteRequestStatus !== 'Mohon Batal')
+        return false;
       if (officerFilter !== 'ALL' && r.picName !== officerFilter) return false;
       if (secondaryFilter !== 'ALL' && r.location !== secondaryFilter)
         return false;
@@ -115,13 +144,14 @@ export function AdminDashboardView({
       if (!isTimestampInDateRange(r.timestamp, dateFrom, dateTo)) return false;
       if (q) {
         const hay =
-          `${r.picName} ${r.category} ${r.location} ${r.notes} ${r.timestamp}`.toLowerCase();
+          `${r.picName} ${r.category} ${r.location} ${r.notes} ${r.deleteRequestReason || ''} ${r.timestamp}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
   }, [
     scopedCommissions,
+    pendingDeleteOnly,
     searchQuery,
     officerFilter,
     secondaryFilter,
@@ -133,6 +163,7 @@ export function AdminDashboardView({
   const filteredPayers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return scopedPayers.filter((r) => {
+      if (pendingDeleteOnly && r.status !== 'Mohon Batal') return false;
       if (officerFilter !== 'ALL' && r.pegawai !== officerFilter) return false;
       if (secondaryFilter !== 'ALL' && r.status !== secondaryFilter)
         return false;
@@ -144,13 +175,14 @@ export function AdminDashboardView({
       if (!isTimestampInDateRange(r.timestamp, dateFrom, dateTo)) return false;
       if (q) {
         const hay =
-          `${r.receiptNo} ${r.nama} ${r.noKp} ${r.noHp} ${r.jenisZakat} ${r.pegawai} ${r.alamat}`.toLowerCase();
+          `${r.receiptNo} ${r.nama} ${r.noKp} ${r.noHp} ${r.jenisZakat} ${r.pegawai} ${r.alamat} ${r.catatanPengesahan}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
   }, [
     scopedPayers,
+    pendingDeleteOnly,
     searchQuery,
     officerFilter,
     secondaryFilter,
@@ -163,6 +195,7 @@ export function AdminDashboardView({
     setCurrentPage(1);
   }, [
     activeTab,
+    pendingDeleteOnly,
     searchQuery,
     officerFilter,
     secondaryFilter,
@@ -190,6 +223,7 @@ export function AdminDashboardView({
   }, [filteredPayers, safePage, pageSize]);
 
   const hasActiveFilters =
+    pendingDeleteOnly ||
     searchQuery.trim() !== '' ||
     officerFilter !== 'ALL' ||
     secondaryFilter !== 'ALL' ||
@@ -232,6 +266,7 @@ export function AdminDashboardView({
   ]);
 
   const resetAllFilters = () => {
+    setPendingDeleteOnly(false);
     setSearchQuery('');
     setOfficerFilter('ALL');
     setSecondaryFilter('ALL');
@@ -381,6 +416,48 @@ export function AdminDashboardView({
 
   return (
     <div className="space-y-5">
+      {/* Pending Cancellation / Deletion Request Banner (Admin) */}
+      {isAdmin && totalPendingDeleteCount > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3.5 text-red-900">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+            <div className="text-xs leading-relaxed">
+              <p className="font-semibold text-red-900">
+                {totalPendingDeleteCount} Permohonan Batal / Padam Rekod Menunggu Pengesahan
+              </p>
+              <p className="text-red-700">
+                {pendingCommCount > 0 && `${pendingCommCount} rekod komisyen`}
+                {pendingCommCount > 0 && pendingPayerCount > 0 && ' · '}
+                {pendingPayerCount > 0 && `${pendingPayerCount} rekod pembayar`}
+                {' — '}Rekod ditandakan merah dan hanya akan dipadam kekal selepas anda mengesahkannya.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (!pendingDeleteOnly) {
+                if (activeTab === 'commission' && pendingCommCount === 0 && pendingPayerCount > 0) {
+                  setActiveTab('payer');
+                } else if (activeTab === 'payer' && pendingPayerCount === 0 && pendingCommCount > 0) {
+                  setActiveTab('commission');
+                }
+                setPendingDeleteOnly(true);
+              } else {
+                setPendingDeleteOnly(false);
+              }
+            }}
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              pendingDeleteOnly
+                ? 'border border-red-300 bg-white text-red-700 hover:bg-red-100'
+                : 'bg-red-600 text-white hover:bg-red-700'
+            }`}
+          >
+            {pendingDeleteOnly ? 'Papar Semua Rekod' : 'Tapis Permohonan Batal'}
+          </button>
+        </div>
+      )}
+
       {/* Header Bar & Tab Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-1 rounded-lg bg-slate-200/70 p-1">
@@ -398,6 +475,11 @@ export function AdminDashboardView({
             }`}
           >
             Komisyen Amil ({scopedCommissions.length})
+            {pendingCommCount > 0 && (
+              <span className="ml-1.5 font-mono text-red-600">
+                · {pendingCommCount} batal
+              </span>
+            )}
           </button>
           <button
             type="button"
@@ -413,6 +495,11 @@ export function AdminDashboardView({
             }`}
           >
             Data Pembayar ({scopedPayers.length})
+            {pendingPayerCount > 0 && (
+              <span className="ml-1.5 font-mono text-red-600">
+                · {pendingPayerCount} batal
+              </span>
+            )}
           </button>
         </div>
 
@@ -709,80 +796,206 @@ export function AdminDashboardView({
                       <th className="px-4 py-3 text-right">Kutipan</th>
                       <th className="px-4 py-3 text-right">Resit</th>
                       <th className="px-4 py-3 text-right">Komisyen</th>
-                      {isAdmin && (
+                      {(isAdmin || onRequestCancelCommission) && (
                         <th className="px-4 py-3 text-right">Tindakan</th>
                       )}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {paginatedCommissions.map((r) => (
-                    <tr
-                      key={`${r.rowIndex}-${r.timestamp}`}
-                      className="transition-colors hover:bg-slate-50/70"
-                    >
-                      <td className="px-4 py-3 font-mono text-xs text-slate-400 tabular-nums">
-                        #{r.rowIndex}
-                      </td>
-                      <td className="px-4 py-3 text-xs text-slate-600 whitespace-nowrap tabular-nums">
-                        {formatDisplayDateTime(r.timestamp)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="font-medium text-slate-900">
-                          {r.picName || '-'}
-                        </div>
-                        {r.notes && (
-                          <div className="max-w-xs truncate text-xs text-slate-500">
-                            {r.notes}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-xs text-slate-700">
-                        {r.category || '-'}
-                      </td>
-                      <td className="px-4 py-3 text-xs text-slate-600 whitespace-nowrap">
-                        {r.location || '-'}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono text-xs font-medium text-slate-900 tabular-nums whitespace-nowrap">
-                        {formatRM(r.amount)}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono text-xs text-slate-600 tabular-nums whitespace-nowrap">
-                        {r.receiptCount > 0
-                          ? `${r.receiptCount} (${formatRM(r.receiptFee)})`
-                          : r.receiptFee > 0
-                          ? formatRM(r.receiptFee)
-                          : '-'}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-emerald-700 tabular-nums whitespace-nowrap">
-                        {formatRM(r.totalCommission)}
-                      </td>
-                      {isAdmin && (
-                        <td className="px-4 py-3 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1">
-                            {onRequestUpdateCommission && (
-                              <button
-                                type="button"
-                                onClick={() => setEditingCommission({ ...r })}
-                                title="Kemaskini baris ini di server"
-                                className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+                    {paginatedCommissions.map((r) => {
+                      const isPendingDelete =
+                        r.deleteRequestStatus === 'Mohon Batal';
+                      return (
+                        <tr
+                          key={`${r.rowIndex}-${r.timestamp}`}
+                          className={`transition-colors ${
+                            isPendingDelete
+                              ? 'bg-red-50/70 hover:bg-red-50'
+                              : 'hover:bg-slate-50/70'
+                          }`}
+                        >
+                          <td
+                            className={`px-4 py-3 font-mono text-xs tabular-nums ${
+                              isPendingDelete
+                                ? 'text-red-600'
+                                : 'text-slate-400'
+                            }`}
+                          >
+                            #{r.rowIndex}
+                          </td>
+                          <td
+                            className={`px-4 py-3 text-xs whitespace-nowrap tabular-nums ${
+                              isPendingDelete
+                                ? 'text-red-700'
+                                : 'text-slate-600'
+                            }`}
+                          >
+                            {formatDisplayDateTime(r.timestamp)}
+                          </td>
+                          <td className="px-4 py-3">
+                            <div
+                              className={`font-medium ${
+                                isPendingDelete
+                                  ? 'text-red-700'
+                                  : 'text-slate-900'
+                              }`}
+                            >
+                              {r.picName || '-'}
+                            </div>
+                            {r.notes && (
+                              <div
+                                className={`max-w-xs truncate text-xs ${
+                                  isPendingDelete
+                                    ? 'text-red-600/90'
+                                    : 'text-slate-500'
+                                }`}
                               >
-                                <Pencil className="h-4 w-4" />
-                              </button>
+                                {r.notes}
+                              </div>
                             )}
-                            {onRequestDeleteCommission && (
-                              <button
-                                type="button"
-                                onClick={() => onRequestDeleteCommission(r)}
-                                title="Padam baris ini di server"
-                                className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </button>
+                            {isPendingDelete && (
+                              <div className="mt-1 max-w-xs text-[11px] font-semibold text-red-700">
+                                Mohon Batal (Menunggu Admin)
+                                {r.deleteRequestReason
+                                  ? ` · Sebab: ${r.deleteRequestReason}`
+                                  : ''}
+                                {r.deleteRequestedBy
+                                  ? ` · Oleh: ${r.deleteRequestedBy}`
+                                  : ''}
+                              </div>
                             )}
-                          </div>
-                        </td>
-                      )}
-                    </tr>
-                  ))}
+                          </td>
+                          <td
+                            className={`px-4 py-3 text-xs ${
+                              isPendingDelete
+                                ? 'text-red-700'
+                                : 'text-slate-700'
+                            }`}
+                          >
+                            {r.category || '-'}
+                          </td>
+                          <td
+                            className={`px-4 py-3 text-xs whitespace-nowrap ${
+                              isPendingDelete
+                                ? 'text-red-700'
+                                : 'text-slate-600'
+                            }`}
+                          >
+                            {r.location || '-'}
+                          </td>
+                          <td
+                            className={`px-4 py-3 text-right font-mono text-xs font-medium tabular-nums whitespace-nowrap ${
+                              isPendingDelete
+                                ? 'text-red-700'
+                                : 'text-slate-900'
+                            }`}
+                          >
+                            {formatRM(r.amount)}
+                          </td>
+                          <td
+                            className={`px-4 py-3 text-right font-mono text-xs tabular-nums whitespace-nowrap ${
+                              isPendingDelete
+                                ? 'text-red-700'
+                                : 'text-slate-600'
+                            }`}
+                          >
+                            {r.receiptCount > 0
+                              ? `${r.receiptCount} (${formatRM(r.receiptFee)})`
+                              : r.receiptFee > 0
+                              ? formatRM(r.receiptFee)
+                              : '-'}
+                          </td>
+                          <td
+                            className={`px-4 py-3 text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap ${
+                              isPendingDelete
+                                ? 'text-red-700'
+                                : 'text-emerald-700'
+                            }`}
+                          >
+                            {formatRM(r.totalCommission)}
+                          </td>
+                          {(isAdmin || onRequestCancelCommission) && (
+                            <td className="px-4 py-3 text-right whitespace-nowrap">
+                              {isAdmin ? (
+                                isPendingDelete ? (
+                                  <div className="inline-flex items-center gap-1.5">
+                                    {onRequestDeleteCommission && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onRequestDeleteCommission(r)
+                                        }
+                                        title="Sahkan dan padam kekal rekod ini"
+                                        className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-red-700"
+                                      >
+                                        <Check className="h-3.5 w-3.5" />
+                                        Sahkan Padam
+                                      </button>
+                                    )}
+                                    {onRejectDeleteCommission && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onRejectDeleteCommission(r)
+                                        }
+                                        title="Tolak permohonan batal dan kekalkan rekod"
+                                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                                      >
+                                        <Undo2 className="h-3.5 w-3.5" />
+                                        Tolak
+                                      </button>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <div className="inline-flex items-center gap-1">
+                                    {onRequestUpdateCommission && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setEditingCommission({ ...r })
+                                        }
+                                        title="Kemaskini baris ini di server"
+                                        className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+                                      >
+                                        <Pencil className="h-4 w-4" />
+                                      </button>
+                                    )}
+                                    {onRequestDeleteCommission && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onRequestDeleteCommission(r)
+                                        }
+                                        title="Padam baris ini di server"
+                                        className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                                      >
+                                        <Trash2 className="h-4 w-4" />
+                                      </button>
+                                    )}
+                                  </div>
+                                )
+                              ) : isPendingDelete ? (
+                                <span className="text-[11px] font-semibold text-red-700">
+                                  Menunggu Admin
+                                </span>
+                              ) : (
+                                onRequestCancelCommission && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onRequestCancelCommission(r)}
+                                    title="Mohon batal / padam rekod ini"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-red-700 transition-colors hover:bg-red-50"
+                                  >
+                                    <Ban className="h-3.5 w-3.5" />
+                                    Mohon Batal
+                                  </button>
+                                )
+                              )}
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -824,83 +1037,186 @@ export function AdminDashboardView({
                     <th className="px-4 py-3">Pegawai</th>
                     <th className="px-4 py-3 text-right">Jumlah</th>
                     <th className="px-4 py-3">Status</th>
-                    {isAdmin && (
+                    {(isAdmin || onRequestCancelPayer) && (
                       <th className="px-4 py-3 text-right">Tindakan</th>
                     )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {paginatedPayers.map((r) => (
-                  <tr
-                    key={`${r.rowIndex}-${r.receiptNo}`}
-                    className="transition-colors hover:bg-slate-50/70"
-                  >
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <div className="font-mono text-xs font-semibold text-slate-900">
-                        {r.receiptNo}
-                      </div>
-                      <div className="text-[11px] text-slate-500 tabular-nums">
-                        Baris #{r.rowIndex} · {formatDisplayDateTime(r.timestamp)}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="font-medium text-slate-900">
-                        {r.nama || '-'}
-                      </div>
-                      <div className="text-xs text-slate-500 font-mono">
-                        {r.noKp || '-'} · {r.noHp || '-'}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-slate-700 whitespace-nowrap">
-                      {r.jenisZakat || '-'}
-                    </td>
-                    <td className="px-4 py-3 text-xs text-slate-600 whitespace-nowrap">
-                      {r.pegawai || '-'}
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-slate-900 tabular-nums whitespace-nowrap">
-                      {formatRM(r.jumlahBayaran)}
-                    </td>
-                    <td className="px-4 py-3 text-xs font-medium whitespace-nowrap">
-                      <span
-                        className={
-                          r.status === 'Disahkan'
-                            ? 'text-emerald-700'
-                            : r.status === 'Dibatalkan'
-                            ? 'text-red-600'
-                            : 'text-amber-700'
-                        }
+                  {paginatedPayers.map((r) => {
+                    const isPendingDelete = r.status === 'Mohon Batal';
+                    return (
+                      <tr
+                        key={`${r.rowIndex}-${r.receiptNo}`}
+                        className={`transition-colors ${
+                          isPendingDelete
+                            ? 'bg-red-50/70 hover:bg-red-50'
+                            : 'hover:bg-slate-50/70'
+                        }`}
                       >
-                        {r.status}
-                      </span>
-                    </td>
-                    {isAdmin && (
-                      <td className="px-4 py-3 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1">
-                          {onRequestUpdatePayer && (
-                            <button
-                              type="button"
-                              onClick={() => setEditingPayer({ ...r })}
-                              title="Kemaskini data pembayar di server"
-                              className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
-                            >
-                              <Pencil className="h-4 w-4" />
-                            </button>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <div
+                            className={`font-mono text-xs font-semibold ${
+                              isPendingDelete
+                                ? 'text-red-700'
+                                : 'text-slate-900'
+                            }`}
+                          >
+                            {r.receiptNo}
+                          </div>
+                          <div
+                            className={`text-[11px] tabular-nums ${
+                              isPendingDelete
+                                ? 'text-red-600/90'
+                                : 'text-slate-500'
+                            }`}
+                          >
+                            Baris #{r.rowIndex} ·{' '}
+                            {formatDisplayDateTime(r.timestamp)}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div
+                            className={`font-medium ${
+                              isPendingDelete
+                                ? 'text-red-700'
+                                : 'text-slate-900'
+                            }`}
+                          >
+                            {r.nama || '-'}
+                          </div>
+                          <div
+                            className={`text-xs font-mono ${
+                              isPendingDelete
+                                ? 'text-red-600/90'
+                                : 'text-slate-500'
+                            }`}
+                          >
+                            {r.noKp || '-'} · {r.noHp || '-'}
+                          </div>
+                          {isPendingDelete && r.catatanPengesahan && (
+                            <div className="mt-1 max-w-xs text-[11px] font-semibold text-red-700">
+                              {r.catatanPengesahan}
+                            </div>
                           )}
-                          {onRequestDeletePayer && (
-                            <button
-                              type="button"
-                              onClick={() => onRequestDeletePayer(r)}
-                              title="Padam baris pembayar di server"
-                              className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    )}
-                  </tr>
-                ))}
+                        </td>
+                        <td
+                          className={`px-4 py-3 text-xs whitespace-nowrap ${
+                            isPendingDelete
+                              ? 'text-red-700'
+                              : 'text-slate-700'
+                          }`}
+                        >
+                          {r.jenisZakat || '-'}
+                        </td>
+                        <td
+                          className={`px-4 py-3 text-xs whitespace-nowrap ${
+                            isPendingDelete
+                              ? 'text-red-700'
+                              : 'text-slate-600'
+                          }`}
+                        >
+                          {r.pegawai || '-'}
+                        </td>
+                        <td
+                          className={`px-4 py-3 text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap ${
+                            isPendingDelete
+                              ? 'text-red-700'
+                              : 'text-slate-900'
+                          }`}
+                        >
+                          {formatRM(r.jumlahBayaran)}
+                        </td>
+                        <td className="px-4 py-3 text-xs font-medium whitespace-nowrap">
+                          <span
+                            className={
+                              r.status === 'Disahkan'
+                                ? 'text-emerald-700'
+                                : r.status === 'Mohon Batal'
+                                ? 'font-semibold text-red-700'
+                                : r.status === 'Dibatalkan'
+                                ? 'text-red-600'
+                                : 'text-amber-700'
+                            }
+                          >
+                            {r.status === 'Mohon Batal'
+                              ? 'Mohon Batal (Menunggu Admin)'
+                              : r.status}
+                          </span>
+                        </td>
+                        {(isAdmin || onRequestCancelPayer) && (
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            {isAdmin ? (
+                              isPendingDelete ? (
+                                <div className="inline-flex items-center gap-1.5">
+                                  {onRequestDeletePayer && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onRequestDeletePayer(r)}
+                                      title="Sahkan dan padam kekal rekod pembayar ini"
+                                      className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-red-700"
+                                    >
+                                      <Check className="h-3.5 w-3.5" />
+                                      Sahkan Padam
+                                    </button>
+                                  )}
+                                  {onRejectDeletePayer && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onRejectDeletePayer(r)}
+                                      title="Tolak permohonan batal dan kekalkan rekod"
+                                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                                    >
+                                      <Undo2 className="h-3.5 w-3.5" />
+                                      Tolak
+                                    </button>
+                                  )}
+                                </div>
+                              ) : (
+                                <div className="inline-flex items-center gap-1">
+                                  {onRequestUpdatePayer && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingPayer({ ...r })}
+                                      title="Kemaskini data pembayar di server"
+                                      className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+                                    >
+                                      <Pencil className="h-4 w-4" />
+                                    </button>
+                                  )}
+                                  {onRequestDeletePayer && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onRequestDeletePayer(r)}
+                                      title="Padam baris pembayar di server"
+                                      className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                                    >
+                                      <Trash2 className="h-4 w-4" />
+                                    </button>
+                                  )}
+                                </div>
+                              )
+                            ) : isPendingDelete ? (
+                              <span className="text-[11px] font-semibold text-red-700">
+                                Menunggu Admin
+                              </span>
+                            ) : r.status !== 'Dibatalkan' &&
+                              onRequestCancelPayer ? (
+                              <button
+                                type="button"
+                                onClick={() => onRequestCancelPayer(r)}
+                                title="Mohon batal / padam rekod pembayar ini"
+                                className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-red-700 transition-colors hover:bg-red-50"
+                              >
+                                <Ban className="h-3.5 w-3.5" />
+                                Mohon Batal
+                              </button>
+                            ) : null}
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

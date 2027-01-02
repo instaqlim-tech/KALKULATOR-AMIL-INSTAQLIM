@@ -9,7 +9,13 @@ export type NavSection =
   | 'receipts'
   | 'settings';
 
-export type ReceiptStatus = 'Notifikasi Dijana' | 'Disahkan' | 'Dibatalkan';
+export type ReceiptStatus =
+  | 'Notifikasi Dijana'
+  | 'Disahkan'
+  | 'Mohon Batal'
+  | 'Dibatalkan';
+
+export type DeleteRequestStatus = '' | 'Mohon Batal';
 
 export type AmilAccountStatus = 'Menunggu Pengesahan' | 'Disahkan' | 'Digantung';
 
@@ -47,6 +53,9 @@ export interface CommissionRecord {
   isAdditionalData: boolean;
   totalCommission: number;
   notes: string;
+  deleteRequestStatus?: DeleteRequestStatus;
+  deleteRequestReason?: string;
+  deleteRequestedBy?: string;
 }
 
 export interface PayerReceiptRecord {

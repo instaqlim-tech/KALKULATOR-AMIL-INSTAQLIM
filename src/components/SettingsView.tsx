@@ -434,7 +434,7 @@ export function SettingsView({
             <Code2 className="mt-0.5 h-5 w-5 text-emerald-700 shrink-0" />
             <div>
               <h3 className="text-sm font-semibold text-slate-900">
-                Skrip Jambatan Akses Amil Merentas Peranti (Code.gs v2.1)
+                Skrip Jambatan Akses Amil Merentas Peranti (Code.gs v2.2)
               </h3>
               <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
                 Tampal kod ini ke <strong>Extensions → Apps Script</strong> pada

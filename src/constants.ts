@@ -133,6 +133,7 @@ export const COMMISSION_HEADERS = [
   'Data Tambahan',
   'Jumlah Komisyen (RM)',
   'Catatan',
+  'Status Pembatalan',
 ];
 
 export const PAYER_HEADERS = [
@@ -164,6 +165,7 @@ export const AMIL_ACCOUNT_HEADERS = [
 export const RECEIPT_STATUSES = [
   'Notifikasi Dijana',
   'Disahkan',
+  'Mohon Batal',
   'Dibatalkan',
 ] as const;
 

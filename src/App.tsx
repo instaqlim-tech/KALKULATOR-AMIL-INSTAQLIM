@@ -21,6 +21,10 @@ import { AdminDashboardView } from './components/AdminDashboardView';
 import { AmilAccountsView } from './components/AmilAccountsView';
 import { AnalyticsView } from './components/AnalyticsView';
 import { CalculatorView } from './components/CalculatorView';
+import {
+  CancelRequestModal,
+  type CancelRequestTarget,
+} from './components/CancelRequestModal';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { PayerDirectoryView } from './components/PayerDirectoryView';
 import { PayerModal } from './components/PayerModal';
@@ -44,6 +48,8 @@ import {
   authenticateAmil,
   fetchAmilRecentRecords,
   loadSyncedAmilDirectory,
+  requestAmilDeleteCommission,
+  requestAmilDeletePayer,
   saveAmilRecentCache,
   saveSyncedAmilDirectory,
   submitAmilCommissionRecord,
@@ -84,7 +90,11 @@ import type {
   ToastMessage,
   UserRole,
 } from './types';
-import { formatRM } from './utils/formatters';
+import {
+  appendPayerCancelNote,
+  formatRM,
+  stripPayerCancelNote,
+} from './utils/formatters';
 
 const LEGACY_STORAGE_KEY_CONFIG_V1 = 'amil_instaqlim_sheet_config_v1';
 
@@ -234,6 +244,8 @@ export default function App() {
   }>({ amount: '', officer: '' });
   const [confirmDialog, setConfirmDialog] =
     useState<ConfirmDialogState | null>(null);
+  const [cancelModalTarget, setCancelModalTarget] =
+    useState<CancelRequestTarget | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const activeRole: UserRole | null =
@@ -706,6 +718,102 @@ export default function App() {
     }
   };
 
+  // --- Registered User (Amil) Cancellation / Deletion Request Handler ---
+  const handleSubmitCancelRequest = async (reason: string) => {
+    if (!cancelModalTarget || activeRole !== 'amil' || !amilSession) return;
+    const requestedBy = `${amilSession.picName} (@${amilSession.username})`;
+
+    if (cancelModalTarget.kind === 'commission') {
+      const targetRecord = cancelModalTarget.record;
+      const res = await requestAmilDeleteCommission({
+        session: amilSession,
+        record: targetRecord,
+        reason,
+        scriptUrl: activeScriptUrl,
+      });
+
+      if (res.error) {
+        pushToast('error', 'Permohonan batal gagal', res.error);
+        return;
+      }
+
+      const nextCommissions = commissions.map((c) =>
+        c.rowIndex === targetRecord.rowIndex &&
+        c.timestamp === targetRecord.timestamp
+          ? {
+              ...c,
+              deleteRequestStatus: 'Mohon Batal' as const,
+              deleteRequestReason: reason,
+              deleteRequestedBy: requestedBy,
+            }
+          : c
+      );
+      setCommissions(nextCommissions);
+      saveAmilRecentCache(nextCommissions, payers);
+
+      if (res.syncedLive) {
+        pushToast(
+          'success',
+          'Permohonan batal / padam dihantar',
+          'Rekod ditandakan merah dan menunggu pengesahan Pentadbir.'
+        );
+        await syncAmilRecentData(amilSession);
+      } else {
+        pushToast(
+          'info',
+          'Permohonan ditandakan pada paparan ini',
+          'Pastikan Pentadbir telah mengemaskini skrip server (Code.gs v2.2) untuk penyegerakan automatik.'
+        );
+      }
+      return;
+    }
+
+    const targetPayer = cancelModalTarget.record;
+    const res = await requestAmilDeletePayer({
+      session: amilSession,
+      record: targetPayer,
+      reason,
+      scriptUrl: activeScriptUrl,
+    });
+
+    if (res.error) {
+      pushToast('error', 'Permohonan batal gagal', res.error);
+      return;
+    }
+
+    const nextPayers = payers.map((p) =>
+      p.rowIndex === targetPayer.rowIndex &&
+      p.receiptNo === targetPayer.receiptNo
+        ? {
+            ...p,
+            status: 'Mohon Batal' as const,
+            catatanPengesahan: appendPayerCancelNote(
+              p.catatanPengesahan,
+              requestedBy,
+              reason
+            ),
+          }
+        : p
+    );
+    setPayers(nextPayers);
+    saveAmilRecentCache(commissions, nextPayers);
+
+    if (res.syncedLive) {
+      pushToast(
+        'success',
+        'Permohonan batal / padam dihantar',
+        `${targetPayer.receiptNo} ditandakan merah dan menunggu pengesahan Pentadbir.`
+      );
+      await syncAmilRecentData(amilSession);
+    } else {
+      pushToast(
+        'info',
+        'Permohonan ditandakan pada paparan ini',
+        'Pastikan Pentadbir telah mengemaskini skrip server (Code.gs v2.2) untuk penyegerakan automatik.'
+      );
+    }
+  };
+
   // --- Admin-Only Mutation Handlers (All guarded by ConfirmDialog) ---
   const requestUpdateCommission = (updated: CommissionRecord) => {
     if (activeRole !== 'admin' || !config || !token) return;
@@ -763,18 +871,31 @@ export default function App() {
       return;
     }
 
+    const isUserRequest = record.deleteRequestStatus === 'Mohon Batal';
+    const details = [
+      `Pegawai: ${record.picName}`,
+      `Kategori & Lokasi: ${record.category} · ${record.location}`,
+      `Jumlah Kutipan: ${formatRM(record.amount)} | Komisyen: ${formatRM(
+        record.totalCommission
+      )}`,
+    ];
+    if (isUserRequest && record.deleteRequestReason) {
+      details.push(`Sebab Permohonan: ${record.deleteRequestReason}`);
+    }
+    if (isUserRequest && record.deleteRequestedBy) {
+      details.push(`Dimohon Oleh: ${record.deleteRequestedBy}`);
+    }
+
     setConfirmDialog({
       isOpen: true,
-      title: 'Padam Rekod daripada Server?',
-      description: `Tindakan ini akan memadam Baris #${record.rowIndex} secara kekal daripada "${config.commissionTabName}".`,
-      details: [
-        `Pegawai: ${record.picName}`,
-        `Kategori & Lokasi: ${record.category} · ${record.location}`,
-        `Jumlah Kutipan: ${formatRM(record.amount)} | Komisyen: ${formatRM(
-          record.totalCommission
-        )}`,
-      ],
-      confirmLabel: 'Padam Kekal',
+      title: isUserRequest
+        ? 'Sahkan Permohonan Batal & Padam Rekod?'
+        : 'Padam Rekod daripada Server?',
+      description: isUserRequest
+        ? `Anda akan meluluskan permohonan pembatalan dan memadam Baris #${record.rowIndex} secara kekal daripada "${config.commissionTabName}".`
+        : `Tindakan ini akan memadam Baris #${record.rowIndex} secara kekal daripada "${config.commissionTabName}".`,
+      details,
+      confirmLabel: isUserRequest ? 'Sahkan & Padam Kekal' : 'Padam Kekal',
       variant: 'danger',
       onConfirm: async () => {
         try {
@@ -786,7 +907,9 @@ export default function App() {
           );
           pushToast(
             'success',
-            'Rekod telah dipadam daripada server',
+            isUserRequest
+              ? 'Permohonan batal disahkan & rekod dipadam'
+              : 'Rekod telah dipadam daripada server',
             `${record.picName} · ${formatRM(record.amount)}`
           );
           await syncAllSheetData(config, token);
@@ -798,6 +921,57 @@ export default function App() {
           pushToast(
             'error',
             'Gagal memadam baris',
+            err instanceof Error ? err.message : undefined
+          );
+        }
+      },
+    });
+  };
+
+  const requestRejectDeleteCommission = (record: CommissionRecord) => {
+    if (activeRole !== 'admin' || !config || !token) return;
+    setConfirmDialog({
+      isOpen: true,
+      title: 'Tolak Permohonan Batal & Kekalkan Rekod?',
+      description: `Status permohonan batal pada Baris #${record.rowIndex} akan dibersihkan dan rekod akan dikekalkan seperti biasa.`,
+      details: [
+        `Pegawai: ${record.picName}`,
+        `Kutipan: ${formatRM(record.amount)} | Komisyen: ${formatRM(
+          record.totalCommission
+        )}`,
+        ...(record.deleteRequestReason
+          ? [`Sebab Permohonan: ${record.deleteRequestReason}`]
+          : []),
+      ],
+      confirmLabel: 'Tolak & Kekalkan',
+      variant: 'primary',
+      onConfirm: async () => {
+        try {
+          await updateCommissionRecord(
+            config.spreadsheetId,
+            config.commissionTabName,
+            {
+              ...record,
+              deleteRequestStatus: '',
+              deleteRequestReason: '',
+              deleteRequestedBy: '',
+            },
+            token
+          );
+          pushToast(
+            'success',
+            'Permohonan batal ditolak',
+            `Rekod Baris #${record.rowIndex} dikekalkan sebagai aktif.`
+          );
+          await syncAllSheetData(config, token);
+        } catch (err: unknown) {
+          if (err instanceof Error && err.name === 'AuthExpiredError') {
+            handleAuthExpired();
+            return;
+          }
+          pushToast(
+            'error',
+            'Gagal menolak permohonan batal',
             err instanceof Error ? err.message : undefined
           );
         }
@@ -859,16 +1033,26 @@ export default function App() {
       return;
     }
 
+    const isUserRequest = record.status === 'Mohon Batal';
+    const details = [
+      `No. Resit: ${record.receiptNo}`,
+      `Nama Pembayar: ${record.nama}`,
+      `Jumlah: ${formatRM(record.jumlahBayaran)} (${record.jenisZakat})`,
+    ];
+    if (isUserRequest && record.catatanPengesahan) {
+      details.push(`Permohonan: ${record.catatanPengesahan}`);
+    }
+
     setConfirmDialog({
       isOpen: true,
-      title: 'Padam Rekod Pembayar & Resit Digital?',
-      description: `Tindakan ini akan memadam Baris #${record.rowIndex} secara kekal daripada tab "${config.payerTabName}".`,
-      details: [
-        `No. Resit: ${record.receiptNo}`,
-        `Nama Pembayar: ${record.nama}`,
-        `Jumlah: ${formatRM(record.jumlahBayaran)} (${record.jenisZakat})`,
-      ],
-      confirmLabel: 'Padam Kekal',
+      title: isUserRequest
+        ? 'Sahkan Permohonan Batal & Padam Rekod Pembayar?'
+        : 'Padam Rekod Pembayar & Resit Digital?',
+      description: isUserRequest
+        ? `Anda akan meluluskan permohonan pembatalan dan memadam Baris #${record.rowIndex} secara kekal daripada tab "${config.payerTabName}".`
+        : `Tindakan ini akan memadam Baris #${record.rowIndex} secara kekal daripada tab "${config.payerTabName}".`,
+      details,
+      confirmLabel: isUserRequest ? 'Sahkan & Padam Kekal' : 'Padam Kekal',
       variant: 'danger',
       onConfirm: async () => {
         try {
@@ -880,7 +1064,9 @@ export default function App() {
           );
           pushToast(
             'success',
-            'Rekod pembayar telah dipadam',
+            isUserRequest
+              ? 'Permohonan batal disahkan & rekod pembayar dipadam'
+              : 'Rekod pembayar telah dipadam',
             `${record.receiptNo} · ${record.nama}`
           );
           await syncAllSheetData(config, token);
@@ -892,6 +1078,52 @@ export default function App() {
           pushToast(
             'error',
             'Gagal memadam rekod pembayar',
+            err instanceof Error ? err.message : undefined
+          );
+        }
+      },
+    });
+  };
+
+  const requestRejectDeletePayer = (record: PayerReceiptRecord) => {
+    if (activeRole !== 'admin' || !config || !token) return;
+    setConfirmDialog({
+      isOpen: true,
+      title: 'Tolak Permohonan Batal Rekod Pembayar?',
+      description: `Status resit ${record.receiptNo} akan dipulihkan kepada "Notifikasi Dijana" dan rekod pembayar akan dikekalkan.`,
+      details: [
+        `No. Resit: ${record.receiptNo}`,
+        `Nama Pembayar: ${record.nama}`,
+        `Jumlah: ${formatRM(record.jumlahBayaran)}`,
+      ],
+      confirmLabel: 'Tolak & Kekalkan',
+      variant: 'primary',
+      onConfirm: async () => {
+        try {
+          await updatePayerReceiptRecord(
+            config.spreadsheetId,
+            config.payerTabName,
+            {
+              ...record,
+              status: 'Notifikasi Dijana',
+              catatanPengesahan: stripPayerCancelNote(record.catatanPengesahan),
+            },
+            token
+          );
+          pushToast(
+            'success',
+            'Permohonan batal ditolak',
+            `Rekod ${record.receiptNo} dipulihkan dan dikekalkan.`
+          );
+          await syncAllSheetData(config, token);
+        } catch (err: unknown) {
+          if (err instanceof Error && err.name === 'AuthExpiredError') {
+            handleAuthExpired();
+            return;
+          }
+          pushToast(
+            'error',
+            'Gagal memulihkan rekod pembayar',
             err instanceof Error ? err.message : undefined
           );
         }
@@ -1084,6 +1316,13 @@ export default function App() {
     [amilAccounts, localPendingAmils]
   );
 
+  const pendingDeleteCount = useMemo(
+    () =>
+      commissions.filter((c) => c.deleteRequestStatus === 'Mohon Batal')
+        .length + payers.filter((p) => p.status === 'Mohon Batal').length,
+    [commissions, payers]
+  );
+
   // --- Render Auth Gate ---
   if (isCheckingAuth) {
     return (
@@ -1170,6 +1409,14 @@ export default function App() {
                 {item.id === 'amil_accounts' && pendingAmilCount > 0 && (
                   <span className="font-mono text-xs font-semibold text-amber-700 tabular-nums">
                     {pendingAmilCount}
+                  </span>
+                )}
+                {item.id === 'admin' && isAdmin && pendingDeleteCount > 0 && (
+                  <span
+                    title="Permohonan batal / padam menunggu pengesahan"
+                    className="font-mono text-xs font-semibold text-red-600 tabular-nums"
+                  >
+                    {pendingDeleteCount}
                   </span>
                 )}
               </button>
@@ -1275,6 +1522,11 @@ export default function App() {
                     {item.id === 'amil_accounts' && pendingAmilCount > 0 && (
                       <span className="font-mono text-xs font-semibold text-amber-700 tabular-nums">
                         {pendingAmilCount}
+                      </span>
+                    )}
+                    {item.id === 'admin' && isAdmin && pendingDeleteCount > 0 && (
+                      <span className="font-mono text-xs font-semibold text-red-600 tabular-nums">
+                        {pendingDeleteCount}
                       </span>
                     )}
                   </button>
@@ -1386,6 +1638,15 @@ export default function App() {
               isLoading={isSyncing}
               onAddRecord={handleAddCommission}
               onRequestDelete={isAdmin ? requestDeleteCommission : undefined}
+              onRejectDelete={
+                isAdmin ? requestRejectDeleteCommission : undefined
+              }
+              onRequestCancelCommission={
+                !isAdmin
+                  ? (rec) =>
+                      setCancelModalTarget({ kind: 'commission', record: rec })
+                  : undefined
+              }
               onOpenPayerModal={(amount, officer) => {
                 setPayerPrefill({
                   amount,
@@ -1409,8 +1670,26 @@ export default function App() {
               onRequestDeleteCommission={
                 isAdmin ? requestDeleteCommission : undefined
               }
+              onRejectDeleteCommission={
+                isAdmin ? requestRejectDeleteCommission : undefined
+              }
+              onRequestCancelCommission={
+                !isAdmin
+                  ? (rec) =>
+                      setCancelModalTarget({ kind: 'commission', record: rec })
+                  : undefined
+              }
               onRequestUpdatePayer={isAdmin ? requestUpdatePayer : undefined}
               onRequestDeletePayer={isAdmin ? requestDeletePayer : undefined}
+              onRejectDeletePayer={
+                isAdmin ? requestRejectDeletePayer : undefined
+              }
+              onRequestCancelPayer={
+                !isAdmin
+                  ? (rec) =>
+                      setCancelModalTarget({ kind: 'payer', record: rec })
+                  : undefined
+              }
               onOpenNewPayerModal={() => {
                 setPayerPrefill({
                   amount: '',
@@ -1464,6 +1743,16 @@ export default function App() {
               onRequestUpdateReceiptStatus={
                 isAdmin ? requestUpdateReceiptStatus : undefined
               }
+              onRequestCancelPayer={
+                !isAdmin
+                  ? (rec) =>
+                      setCancelModalTarget({ kind: 'payer', record: rec })
+                  : undefined
+              }
+              onApproveDeletePayer={isAdmin ? requestDeletePayer : undefined}
+              onRejectDeletePayer={
+                isAdmin ? requestRejectDeletePayer : undefined
+              }
               onNotify={pushToast}
             />
           ) : isAdmin && config && token ? (
@@ -1493,6 +1782,12 @@ export default function App() {
         onClose={() => setPayerModalOpen(false)}
         onSavePayer={handleAddPayer}
         onNotify={pushToast}
+      />
+
+      <CancelRequestModal
+        target={cancelModalTarget}
+        onClose={() => setCancelModalTarget(null)}
+        onSubmit={handleSubmitCancelRequest}
       />
 
       <ConfirmDialog

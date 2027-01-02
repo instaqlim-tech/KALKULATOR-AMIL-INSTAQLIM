@@ -444,14 +444,73 @@ export async function submitAmilPayerRecord(
   return false;
 }
 
+export async function requestAmilDeleteCommission(params: {
+  session: AmilSession;
+  record: CommissionRecord;
+  reason: string;
+  scriptUrl: string;
+}): Promise<{ syncedLive: boolean; error?: string }> {
+  const resp = await callAppsScriptJson(params.scriptUrl, {
+    type: 'REQUEST_DELETE_COMMISSION',
+    username: params.session.username,
+    picName: params.session.picName,
+    rowIndex: params.record.rowIndex,
+    timestamp: params.record.timestamp,
+    recordPicName: params.record.picName,
+    amount: params.record.amount,
+    reason: params.reason.trim(),
+  });
+
+  if (resp && resp.bridgeVersion) {
+    if (resp.ok) {
+      return { syncedLive: true };
+    }
+    return {
+      syncedLive: false,
+      error: String(resp.error || 'Gagal menghantar permohonan batal ke server.'),
+    };
+  }
+
+  return { syncedLive: false };
+}
+
+export async function requestAmilDeletePayer(params: {
+  session: AmilSession;
+  record: PayerReceiptRecord;
+  reason: string;
+  scriptUrl: string;
+}): Promise<{ syncedLive: boolean; error?: string }> {
+  const resp = await callAppsScriptJson(params.scriptUrl, {
+    type: 'REQUEST_DELETE_PAYER',
+    username: params.session.username,
+    picName: params.session.picName,
+    rowIndex: params.record.rowIndex,
+    receiptNo: params.record.receiptNo,
+    timestamp: params.record.timestamp,
+    reason: params.reason.trim(),
+  });
+
+  if (resp && resp.bridgeVersion) {
+    if (resp.ok) {
+      return { syncedLive: true };
+    }
+    return {
+      syncedLive: false,
+      error: String(resp.error || 'Gagal menghantar permohonan batal ke server.'),
+    };
+  }
+
+  return { syncedLive: false };
+}
+
 export const APPS_SCRIPT_BRIDGE_CODE = `// Tampal kod ini ke Extensions -> Apps Script pada Google Sheet anda
-// Kemudian klik Deploy -> New deployment -> Web app -> Execute as: Me -> Who has access: Anyone
-const BRIDGE_VERSION = "2.1";
+// Kemudian klik Deploy -> Manage deployments -> Edit -> New version (atau New deployment -> Web app -> Execute as: Me -> Who has access: Anyone)
+const BRIDGE_VERSION = "2.2";
 const COMMISSION_TAB_NAME = "Rekod Komisyen";
 const DEFAULT_COMMISSION_HEADERS = [
   "Tarikh & Masa","Nama Pegawai / Amil","Kategori Sumbangan","Lokasi Pembayaran",
   "Jumlah Kutipan (RM)","Komisyen Asas (RM)","Bilangan Resit","Upah Resit (RM)",
-  "Data Tambahan","Jumlah Komisyen (RM)","Catatan"
+  "Data Tambahan","Jumlah Komisyen (RM)","Catatan","Status Pembatalan"
 ];
 
 function doPost(e) {
@@ -536,10 +595,113 @@ function doPost(e) {
       return jsonOut_({ ok: true, bridgeVersion: BRIDGE_VERSION });
     }
 
+    if (p.type === "REQUEST_DELETE_COMMISSION") {
+      const acc = findAmil_(amilSheet, p.username);
+      if (!acc || acc.status !== "Disahkan") {
+        return jsonOut_({ ok: false, error: "Akses tidak dibenarkan.", bridgeVersion: BRIDGE_VERSION });
+      }
+      const headers = ensureCommissionHeaders_(commSheet);
+      const map = resolveCommissionCols_(headers);
+      const rows = commSheet.getDataRange().getValues();
+      const targetRow = findCommissionTargetRow_(rows, map, p);
+      if (targetRow === -1) {
+        return jsonOut_({ ok: false, error: "Rekod tidak ditemui di server.", bridgeVersion: BRIDGE_VERSION });
+      }
+      const reason = String(p.reason || "Kesilapan pengisian data").trim();
+      const requestedBy = (acc.picName || p.picName || "") + " (@" + acc.username + ")";
+      const cellText = "Mohon Batal | Sebab: " + reason + " | Oleh: " + requestedBy;
+      commSheet.getRange(targetRow, map.cancelStatus + 1).setValue(cellText);
+      return jsonOut_({ ok: true, rowIndex: targetRow, bridgeVersion: BRIDGE_VERSION });
+    }
+
+    if (p.type === "REQUEST_DELETE_PAYER") {
+      const acc = findAmil_(amilSheet, p.username);
+      if (!acc || acc.status !== "Disahkan") {
+        return jsonOut_({ ok: false, error: "Akses tidak dibenarkan.", bridgeVersion: BRIDGE_VERSION });
+      }
+      const rows = payerSheet.getDataRange().getValues();
+      const targetRow = findPayerTargetRow_(rows, p);
+      if (targetRow === -1) {
+        return jsonOut_({ ok: false, error: "Rekod pembayar tidak ditemui di server.", bridgeVersion: BRIDGE_VERSION });
+      }
+      const reason = String(p.reason || "Kesilapan pengisian data").trim();
+      const requestedBy = (acc.picName || p.picName || "") + " (@" + acc.username + ")";
+      const existingNote = String(rows[targetRow - 1][12] || "").replace(/\\s*\\|\\s*\\[Mohon Batal[^\\]]*\\]:[^|]*/gi, "").replace(/\\[Mohon Batal[^\\]]*\\]:[^|]*/gi, "").trim();
+      const tag = "[Mohon Batal oleh " + requestedBy + "]: " + reason;
+      const nextNote = existingNote ? (existingNote + " | " + tag) : tag;
+      payerSheet.getRange(targetRow, 12).setValue("Mohon Batal");
+      payerSheet.getRange(targetRow, 13).setValue(nextNote);
+      return jsonOut_({ ok: true, rowIndex: targetRow, bridgeVersion: BRIDGE_VERSION });
+    }
+
     return jsonOut_({ ok: false, error: "Jenis permintaan tidak dikenali.", bridgeVersion: BRIDGE_VERSION });
   } catch (err) {
     return jsonOut_({ ok: false, error: String(err), bridgeVersion: BRIDGE_VERSION });
   }
+}
+
+function sameTimestamp_(a, b) {
+  const sa = String(a || "").trim();
+  const sb = String(b || "").trim();
+  if (!sa || !sb) return false;
+  if (sa === sb) return true;
+  const da = new Date(a).getTime();
+  const db = new Date(b).getTime();
+  return isFinite(da) && isFinite(db) && Math.abs(da - db) <= 2000;
+}
+
+function findCommissionTargetRow_(rows, map, p) {
+  const idx = Number(p.rowIndex);
+  const targetAmt = Number(p.amount) || 0;
+  const targetPic = String(p.recordPicName || "").trim();
+  if (idx >= 2 && idx <= rows.length) {
+    const r = rows[idx - 1];
+    const tsMatch = map.timestamp >= 0 && sameTimestamp_(r[map.timestamp], p.timestamp);
+    const picMatch = map.picName >= 0 && String(r[map.picName] || "").trim() === targetPic;
+    const amtMatch = map.amount >= 0 && Math.abs(numVal_(r[map.amount]) - targetAmt) < 0.01;
+    if (tsMatch || (picMatch && amtMatch)) return idx;
+  }
+  for (let i = rows.length - 1; i >= 1; i--) {
+    const r = rows[i];
+    if (map.timestamp >= 0 && sameTimestamp_(r[map.timestamp], p.timestamp)) return i + 1;
+  }
+  for (let i = rows.length - 1; i >= 1; i--) {
+    const r = rows[i];
+    const picMatch = map.picName >= 0 && String(r[map.picName] || "").trim() === targetPic;
+    const amtMatch = map.amount >= 0 && Math.abs(numVal_(r[map.amount]) - targetAmt) < 0.01;
+    if (picMatch && amtMatch) return i + 1;
+  }
+  return -1;
+}
+
+function findPayerTargetRow_(rows, p) {
+  const targetNo = String(p.receiptNo || "").trim();
+  const idx = Number(p.rowIndex);
+  if (idx >= 2 && idx <= rows.length) {
+    if (targetNo && String(rows[idx - 1][0] || "").trim() === targetNo) return idx;
+  }
+  if (targetNo) {
+    for (let i = rows.length - 1; i >= 1; i--) {
+      if (String(rows[i][0] || "").trim() === targetNo) return i + 1;
+    }
+  }
+  return -1;
+}
+
+function parseCancelCell_(raw) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed || trimmed.toLowerCase().indexOf("mohon batal") !== 0) {
+    return { deleteRequestStatus: "", deleteRequestReason: "", deleteRequestedBy: "" };
+  }
+  const parts = trimmed.split("|").map(function(s) { return s.trim(); });
+  let reason = "";
+  let by = "";
+  for (let i = 1; i < parts.length; i++) {
+    if (/^sebab\\s*:/i.test(parts[i])) reason = parts[i].replace(/^sebab\\s*:/i, "").trim();
+    else if (/^oleh\\s*:/i.test(parts[i])) by = parts[i].replace(/^oleh\\s*:/i, "").trim();
+    else if (!reason) reason = parts[i];
+  }
+  return { deleteRequestStatus: "Mohon Batal", deleteRequestReason: reason, deleteRequestedBy: by };
 }
 
 function getOrCreateCaseInsensitive_(ss, targetName, headers) {
@@ -586,12 +748,13 @@ function resolveCommissionCols_(headers) {
   const timestamp = claim(["tarikhmasa","tarikh","timestamp","masa","date","waktu"]);
   const picName = claim(["namapegawaiamil","namapegawai","pegawai","amil","pic","nama","name"]);
   const location = claim(["lokasipembayaran","lokasi","location","kaunter"]);
+  const cancelStatus = claim(["statuspembatalan","statusbatal","statusrekod","permohonanbatal","cancelstatus","deleterequest"]);
   const notes = claim(["catatan","notes","nota","remark"]);
 
   if (totalCommission === -1) totalCommission = claim(["komisyen","komisen","commission"]);
   if (amount === -1) amount = claim(["jumlah","amaun"]);
 
-  return { timestamp, picName, category, location, amount, baseCommission, receiptCount, receiptFee, isAdditionalData, totalCommission, notes };
+  return { timestamp, picName, category, location, amount, baseCommission, receiptCount, receiptFee, isAdditionalData, totalCommission, notes, cancelStatus };
 }
 
 function ensureCommissionHeaders_(sh) {
@@ -614,6 +777,7 @@ function ensureCommissionHeaders_(sh) {
   if (map.isAdditionalData === -1) missing.push("Data Tambahan");
   if (map.totalCommission === -1) missing.push("Jumlah Komisyen (RM)");
   if (map.notes === -1) missing.push("Catatan");
+  if (map.cancelStatus === -1) missing.push("Status Pembatalan");
 
   if (missing.length > 0) {
     sh.getRange(1, existing.length + 1, 1, missing.length).setValues([missing]);
@@ -642,6 +806,7 @@ function buildCommissionRow_(headers, p) {
   if (map.isAdditionalData >= 0) row[map.isAdditionalData] = p.isAdditionalData ? "Ya" : "Tidak";
   if (map.totalCommission >= 0) row[map.totalCommission] = Number(total.toFixed(2));
   if (map.notes >= 0) row[map.notes] = p.notes || "";
+  if (map.cancelStatus >= 0) row[map.cancelStatus] = "";
   return row;
 }
 
@@ -692,6 +857,7 @@ function readLatestCommissions_(sh, limit) {
     }
     const rawTotal = map.totalCommission >= 0 ? String(r[map.totalCommission] || "").trim() : "";
     const totalCommission = rawTotal !== "" ? numVal_(rawTotal) : Number((base + rFee).toFixed(2));
+    const cancelInfo = map.cancelStatus >= 0 ? parseCancelCell_(r[map.cancelStatus]) : { deleteRequestStatus: "", deleteRequestReason: "", deleteRequestedBy: "" };
 
     out.push({
       rowIndex: i + 1,
@@ -705,7 +871,10 @@ function readLatestCommissions_(sh, limit) {
       receiptFee: rFee,
       isAdditionalData: isAdditionalData,
       totalCommission: totalCommission,
-      notes: map.notes >= 0 ? String(r[map.notes] || "") : ""
+      notes: map.notes >= 0 ? String(r[map.notes] || "") : "",
+      deleteRequestStatus: cancelInfo.deleteRequestStatus,
+      deleteRequestReason: cancelInfo.deleteRequestReason,
+      deleteRequestedBy: cancelInfo.deleteRequestedBy
     });
   }
   return out;

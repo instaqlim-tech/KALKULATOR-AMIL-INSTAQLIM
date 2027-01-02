@@ -180,3 +180,71 @@ export function formatWhatsAppReceiptSummary(receipt: {
     'Terima kasih atas sumbangan zakat anda.',
   ].join('\n');
 }
+
+export function formatCommissionCancelCell(
+  status?: '' | 'Mohon Batal',
+  reason?: string,
+  requestedBy?: string
+): string {
+  if (status !== 'Mohon Batal') return '';
+  const parts = ['Mohon Batal'];
+  if (reason && reason.trim()) {
+    parts.push(`Sebab: ${reason.trim()}`);
+  }
+  if (requestedBy && requestedBy.trim()) {
+    parts.push(`Oleh: ${requestedBy.trim()}`);
+  }
+  return parts.join(' | ');
+}
+
+export function parseCommissionCancelCell(raw: string): {
+  deleteRequestStatus: '' | 'Mohon Batal';
+  deleteRequestReason: string;
+  deleteRequestedBy: string;
+} {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed || !trimmed.toLowerCase().startsWith('mohon batal')) {
+    return {
+      deleteRequestStatus: '',
+      deleteRequestReason: '',
+      deleteRequestedBy: '',
+    };
+  }
+  const parts = trimmed.split('|').map((p) => p.trim());
+  let deleteRequestReason = '';
+  let deleteRequestedBy = '';
+  for (let i = 1; i < parts.length; i++) {
+    const part = parts[i];
+    if (/^sebab\s*:/i.test(part)) {
+      deleteRequestReason = part.replace(/^sebab\s*:/i, '').trim();
+    } else if (/^oleh\s*:/i.test(part)) {
+      deleteRequestedBy = part.replace(/^oleh\s*:/i, '').trim();
+    } else if (!deleteRequestReason) {
+      deleteRequestReason = part;
+    }
+  }
+  return {
+    deleteRequestStatus: 'Mohon Batal',
+    deleteRequestReason,
+    deleteRequestedBy,
+  };
+}
+
+export function appendPayerCancelNote(
+  existingNote: string,
+  requestedBy: string,
+  reason: string
+): string {
+  const cleanExisting = stripPayerCancelNote(existingNote);
+  const tag = `[Mohon Batal oleh ${requestedBy.trim()}]: ${reason.trim() || 'Kesilapan pengisian data'}`;
+  return cleanExisting ? `${cleanExisting} | ${tag}` : tag;
+}
+
+export function stripPayerCancelNote(note: string): string {
+  return String(note || '')
+    .replace(/\s*\|\s*\[Mohon Batal[^\]]*\]:[^|]*/gi, '')
+    .replace(/\[Mohon Batal[^\]]*\]:[^|]*/gi, '')
+    .replace(/^\s*\|\s*|\s*\|\s*$/g, '')
+    .trim();
+}
+

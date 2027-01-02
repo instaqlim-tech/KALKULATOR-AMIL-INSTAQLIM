@@ -235,25 +235,53 @@ export function PayerDirectoryView({
                 </tr>
               </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {paginatedRows.map((r) => (
-                    <tr
-                      key={`${r.rowIndex}-${r.receiptNo}`}
-                      className="transition-colors hover:bg-slate-50/70"
-                    >
-                      <td className="px-5 py-3.5 font-medium text-slate-900">
-                        {r.nama || '-'}
-                      </td>
-                      <td className="px-5 py-3.5 font-mono text-xs text-slate-700 tabular-nums whitespace-nowrap">
-                        {r.noHp || '-'}
-                      </td>
-                      <td className="px-5 py-3.5 font-mono text-xs text-slate-700 tabular-nums whitespace-nowrap">
-                        {r.noKp || '-'}
-                      </td>
-                      <td className="px-5 py-3.5 text-xs text-slate-700">
-                        {r.email || '-'}
-                      </td>
-                    </tr>
-                  ))}
+                  {paginatedRows.map((r) => {
+                    const isPendingDelete = r.status === 'Mohon Batal';
+                    return (
+                      <tr
+                        key={`${r.rowIndex}-${r.receiptNo}`}
+                        className={`transition-colors ${
+                          isPendingDelete
+                            ? 'bg-red-50/70 hover:bg-red-50'
+                            : 'hover:bg-slate-50/70'
+                        }`}
+                      >
+                        <td
+                          className={`px-5 py-3.5 font-medium ${
+                            isPendingDelete ? 'text-red-700' : 'text-slate-900'
+                          }`}
+                        >
+                          <div>{r.nama || '-'}</div>
+                          {isPendingDelete && (
+                            <div className="mt-0.5 text-[11px] font-semibold text-red-700">
+                              Mohon Batal (Menunggu Pengesahan Admin)
+                            </div>
+                          )}
+                        </td>
+                        <td
+                          className={`px-5 py-3.5 font-mono text-xs tabular-nums whitespace-nowrap ${
+                            isPendingDelete ? 'text-red-700' : 'text-slate-700'
+                          }`}
+                        >
+                          {r.noHp || '-'}
+                        </td>
+                        <td
+                          className={`px-5 py-3.5 font-mono text-xs tabular-nums whitespace-nowrap ${
+                            isPendingDelete ? 'text-red-700' : 'text-slate-700'
+                          }`}
+                        >
+                          {r.noKp || '-'}
+                        </td>
+                        <td
+                          className={`px-5 py-3.5 text-xs ${
+                            isPendingDelete ? 'text-red-700' : 'text-slate-700'
+                          }`}
+                        >
+                          {r.email || '-'}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
