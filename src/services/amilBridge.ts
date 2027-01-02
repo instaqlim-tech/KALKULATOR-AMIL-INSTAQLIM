@@ -364,12 +364,15 @@ export async function submitAmilCommissionRecord(
         headers: { 'Content-Type': 'text/plain' },
         body: JSON.stringify({
           type: 'KOMISYEN_AMIL',
+          timestamp: record.timestamp,
           name: record.picName,
           category: record.category,
           location: record.location,
           amount: record.amount,
           baseCommission: record.baseCommission,
+          receiptCount: record.receiptCount,
           receiptFee: record.receiptFee,
+          isAdditionalData: record.isAdditionalData,
           totalCommission: record.totalCommission,
           notes: record.notes,
         }),
@@ -443,24 +446,26 @@ export async function submitAmilPayerRecord(
 
 export const APPS_SCRIPT_BRIDGE_CODE = `// Tampal kod ini ke Extensions -> Apps Script pada Google Sheet anda
 // Kemudian klik Deploy -> New deployment -> Web app -> Execute as: Me -> Who has access: Anyone
-const BRIDGE_VERSION = "2.0";
+const BRIDGE_VERSION = "2.1";
+const COMMISSION_TAB_NAME = "Rekod Komisyen";
+const DEFAULT_COMMISSION_HEADERS = [
+  "Tarikh & Masa","Nama Pegawai / Amil","Kategori Sumbangan","Lokasi Pembayaran",
+  "Jumlah Kutipan (RM)","Komisyen Asas (RM)","Bilangan Resit","Upah Resit (RM)",
+  "Data Tambahan","Jumlah Komisyen (RM)","Catatan"
+];
 
 function doPost(e) {
   try {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const p = JSON.parse(e.postData.contents || "{}");
 
-    const commSheet = getOrCreate_(ss, "KOMISYEN_AMIL", [
-      "Tarikh & Masa","Nama Pegawai / Amil","Kategori Sumbangan","Lokasi Pembayaran",
-      "Jumlah Kutipan (RM)","Komisyen Asas (RM)","Bilangan Resit","Upah Resit (RM)",
-      "Data Tambahan","Jumlah Komisyen (RM)","Catatan"
-    ]);
-    const payerSheet = getOrCreate_(ss, "DATA_PEMBAYAR", [
+    const commSheet = getOrCreateCaseInsensitive_(ss, COMMISSION_TAB_NAME, DEFAULT_COMMISSION_HEADERS);
+    const payerSheet = getOrCreateCaseInsensitive_(ss, "DATA_PEMBAYAR", [
       "No Resit","Tarikh & Masa","Nama Penuh","No KP","No HP","Alamat","Email",
       "Jenis Zakat","Pegawai Bertugas","Jumlah Bayaran (RM)","Bukti / Nama Fail",
       "Status Resit","Catatan Pengesahan"
     ]);
-    const amilSheet = getOrCreate_(ss, "AKAUN_AMIL", [
+    const amilSheet = getOrCreateCaseInsensitive_(ss, "AKAUN_AMIL", [
       "Username","Nama Pegawai / Amil","Salt","Hash Kata Laluan",
       "Status Akaun","Tarikh Daftar","Disahkan Oleh"
     ]);
@@ -514,13 +519,10 @@ function doPost(e) {
       });
     }
 
-    if (p.type === "KOMISYEN_AMIL") {
-      commSheet.appendRow([
-        p.timestamp || new Date().toISOString(), p.name, p.category, p.location,
-        Number(p.amount) || 0, Number(p.baseCommission) || 0, Number(p.receiptCount) || 0,
-        Number(p.receiptFee) || 0, p.isAdditionalData ? "Ya" : "Tidak",
-        Number(p.totalCommission) || 0, p.notes || ""
-      ]);
+    if (p.type === "KOMISYEN_AMIL" || p.type === "REKOD_KOMISYEN") {
+      const headers = ensureCommissionHeaders_(commSheet);
+      const row = buildCommissionRow_(headers, p);
+      commSheet.appendRow(row);
       return jsonOut_({ ok: true, bridgeVersion: BRIDGE_VERSION });
     }
 
@@ -540,10 +542,107 @@ function doPost(e) {
   }
 }
 
-function getOrCreate_(ss, name, headers) {
-  let sh = ss.getSheetByName(name);
-  if (!sh) { sh = ss.insertSheet(name); sh.appendRow(headers); }
+function getOrCreateCaseInsensitive_(ss, targetName, headers) {
+  const lower = String(targetName).trim().toLowerCase();
+  const sheets = ss.getSheets();
+  for (let i = 0; i < sheets.length; i++) {
+    if (sheets[i].getName().trim().toLowerCase() === lower) {
+      return sheets[i];
+    }
+  }
+  const sh = ss.insertSheet(targetName);
+  sh.appendRow(headers);
   return sh;
+}
+
+function normHeader_(h) {
+  return String(h || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function resolveCommissionCols_(headers) {
+  const normalized = headers.map(normHeader_);
+  const used = {};
+  function claim(cands) {
+    for (let c = 0; c < cands.length; c++) {
+      for (let i = 0; i < normalized.length; i++) {
+        if (!used[i] && normalized[i] === cands[c]) { used[i] = true; return i; }
+      }
+    }
+    for (let c = 0; c < cands.length; c++) {
+      for (let i = 0; i < normalized.length; i++) {
+        if (!used[i] && normalized[i].indexOf(cands[c]) !== -1) { used[i] = true; return i; }
+      }
+    }
+    return -1;
+  }
+
+  let totalCommission = claim(["jumlahkomisyenrm","jumlahkomisyen","jumlahkomisenrm","jumlahkomisen","totalcommission","totalkomisyen","jumkomisyen"]);
+  const baseCommission = claim(["komisyenasasrm","komisyenasas","komisenasas","basecommission","asas"]);
+  const receiptCount = claim(["bilanganresit","bilresit","receiptcount","jumlahresit","kuantitiresit"]);
+  const receiptFee = claim(["upahresitrm","upahresit","receiptfee","feeresit","upah"]);
+  const isAdditionalData = claim(["datatambahan","additionaldata","additional","tambahan"]);
+  const category = claim(["kategorisumbangan","kategori","category","kadar","jenis"]);
+  let amount = claim(["jumlahkutipanrm","jumlahkutipan","kutipanrm","kutipan","amount","jumlahsumbangan","jumlahrm"]);
+  const timestamp = claim(["tarikhmasa","tarikh","timestamp","masa","date","waktu"]);
+  const picName = claim(["namapegawaiamil","namapegawai","pegawai","amil","pic","nama","name"]);
+  const location = claim(["lokasipembayaran","lokasi","location","kaunter"]);
+  const notes = claim(["catatan","notes","nota","remark"]);
+
+  if (totalCommission === -1) totalCommission = claim(["komisyen","komisen","commission"]);
+  if (amount === -1) amount = claim(["jumlah","amaun"]);
+
+  return { timestamp, picName, category, location, amount, baseCommission, receiptCount, receiptFee, isAdditionalData, totalCommission, notes };
+}
+
+function ensureCommissionHeaders_(sh) {
+  const lastCol = sh.getLastColumn();
+  if (lastCol === 0 || sh.getLastRow() === 0) {
+    sh.getRange(1, 1, 1, DEFAULT_COMMISSION_HEADERS.length).setValues([DEFAULT_COMMISSION_HEADERS]);
+    return DEFAULT_COMMISSION_HEADERS.slice();
+  }
+  const existing = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(function(v) { return String(v || "").trim(); });
+  const map = resolveCommissionCols_(existing);
+  const missing = [];
+  if (map.timestamp === -1) missing.push("Tarikh & Masa");
+  if (map.picName === -1) missing.push("Nama Pegawai / Amil");
+  if (map.category === -1) missing.push("Kategori Sumbangan");
+  if (map.location === -1) missing.push("Lokasi Pembayaran");
+  if (map.amount === -1) missing.push("Jumlah Kutipan (RM)");
+  if (map.baseCommission === -1) missing.push("Komisyen Asas (RM)");
+  if (map.receiptCount === -1) missing.push("Bilangan Resit");
+  if (map.receiptFee === -1) missing.push("Upah Resit (RM)");
+  if (map.isAdditionalData === -1) missing.push("Data Tambahan");
+  if (map.totalCommission === -1) missing.push("Jumlah Komisyen (RM)");
+  if (map.notes === -1) missing.push("Catatan");
+
+  if (missing.length > 0) {
+    sh.getRange(1, existing.length + 1, 1, missing.length).setValues([missing]);
+    return existing.concat(missing);
+  }
+  return existing;
+}
+
+function buildCommissionRow_(headers, p) {
+  const map = resolveCommissionCols_(headers);
+  const row = new Array(headers.length).fill("");
+  const amt = Number(p.amount) || 0;
+  const base = Number(p.baseCommission) || 0;
+  const rCount = Number(p.receiptCount) || 0;
+  const rFee = Number(p.receiptFee) || 0;
+  const total = p.totalCommission !== undefined && p.totalCommission !== "" ? Number(p.totalCommission) || 0 : base + rFee;
+
+  if (map.timestamp >= 0) row[map.timestamp] = p.timestamp || new Date().toISOString();
+  if (map.picName >= 0) row[map.picName] = p.name || "";
+  if (map.category >= 0) row[map.category] = p.category || "";
+  if (map.location >= 0) row[map.location] = p.location || "";
+  if (map.amount >= 0) row[map.amount] = Number(amt.toFixed(2));
+  if (map.baseCommission >= 0) row[map.baseCommission] = Number(base.toFixed(2));
+  if (map.receiptCount >= 0) row[map.receiptCount] = rCount;
+  if (map.receiptFee >= 0) row[map.receiptFee] = Number(rFee.toFixed(2));
+  if (map.isAdditionalData >= 0) row[map.isAdditionalData] = p.isAdditionalData ? "Ya" : "Tidak";
+  if (map.totalCommission >= 0) row[map.totalCommission] = Number(total.toFixed(2));
+  if (map.notes >= 0) row[map.notes] = p.notes || "";
+  return row;
 }
 
 function findAmil_(sh, username) {
@@ -566,19 +665,47 @@ function findAmil_(sh, username) {
   return null;
 }
 
+function numVal_(v) {
+  if (typeof v === "number") return isFinite(v) ? v : 0;
+  const n = parseFloat(String(v || "").replace(/[^0-9.-]+/g, ""));
+  return isFinite(n) ? n : 0;
+}
+
 function readLatestCommissions_(sh, limit) {
   const rows = sh.getDataRange().getValues();
+  if (rows.length <= 1) return [];
+  const map = resolveCommissionCols_(rows[0]);
   const out = [];
   for (let i = rows.length - 1; i >= 1 && out.length < limit; i--) {
     const r = rows[i];
-    if (!r[1] && !r[4]) continue;
+    const pic = map.picName >= 0 ? String(r[map.picName] || "") : "";
+    const amt = map.amount >= 0 ? numVal_(r[map.amount]) : 0;
+    const base = map.baseCommission >= 0 ? numVal_(r[map.baseCommission]) : 0;
+    const rFee = map.receiptFee >= 0 ? numVal_(r[map.receiptFee]) : 0;
+    if (!pic && amt === 0 && base === 0 && rFee === 0) continue;
+
+    const extraRaw = map.isAdditionalData >= 0 ? String(r[map.isAdditionalData] || "").trim().toLowerCase() : "";
+    const isAdditionalData = extraRaw === "ya" || extraRaw === "true" || extraRaw === "1";
+    let rCount = map.receiptCount >= 0 ? Math.round(numVal_(r[map.receiptCount])) : 0;
+    if (rCount === 0 && rFee > 0 && map.receiptCount === -1) {
+      rCount = Math.round(rFee / (isAdditionalData ? 1.5 : 0.5));
+    }
+    const rawTotal = map.totalCommission >= 0 ? String(r[map.totalCommission] || "").trim() : "";
+    const totalCommission = rawTotal !== "" ? numVal_(rawTotal) : Number((base + rFee).toFixed(2));
+
     out.push({
-      rowIndex: i + 1, timestamp: String(r[0] || ""), picName: String(r[1] || ""),
-      category: String(r[2] || ""), location: String(r[3] || ""),
-      amount: Number(r[4]) || 0, baseCommission: Number(r[5]) || 0,
-      receiptCount: Number(r[6]) || 0, receiptFee: Number(r[7]) || 0,
-      isAdditionalData: String(r[8]).toLowerCase() === "ya",
-      totalCommission: Number(r[9]) || 0, notes: String(r[10] || "")
+      rowIndex: i + 1,
+      timestamp: map.timestamp >= 0 ? String(r[map.timestamp] || "") : "",
+      picName: pic,
+      category: map.category >= 0 ? String(r[map.category] || "") : "",
+      location: map.location >= 0 ? String(r[map.location] || "") : "",
+      amount: amt,
+      baseCommission: base,
+      receiptCount: rCount,
+      receiptFee: rFee,
+      isAdditionalData: isAdditionalData,
+      totalCommission: totalCommission,
+      notes: map.notes >= 0 ? String(r[map.notes] || "") : ""
     });
   }
   return out;
@@ -594,7 +721,7 @@ function readLatestPayers_(sh, limit) {
       rowIndex: i + 1, receiptNo: String(r[0] || ""), timestamp: String(r[1] || ""),
       nama: String(r[2] || ""), noKp: String(r[3] || ""), noHp: String(r[4] || ""),
       alamat: String(r[5] || ""), email: String(r[6] || ""), jenisZakat: String(r[7] || ""),
-      pegawai: String(r[8] || ""), jumlahBayaran: Number(r[9]) || 0,
+      pegawai: String(r[8] || ""), jumlahBayaran: numVal_(r[9]),
       namaFail: String(r[10] || ""), status: String(r[11] || "Notifikasi Dijana"),
       catatanPengesahan: String(r[12] || "")
     });

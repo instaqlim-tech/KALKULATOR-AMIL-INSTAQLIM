@@ -1,6 +1,7 @@
 import {
   AMIL_ACCOUNT_HEADERS,
   COMMISSION_HEADERS,
+  DEFAULT_COMMISSION_TAB,
   DEFAULT_PAYER_EMAIL,
   PAYER_HEADERS,
 } from '../constants';
@@ -113,7 +114,7 @@ export async function createAmilSpreadsheet(
     body: JSON.stringify({
       properties: { title: customTitle },
       sheets: [
-        { properties: { title: 'KOMISYEN_AMIL' } },
+        { properties: { title: DEFAULT_COMMISSION_TAB } },
         { properties: { title: 'DATA_PEMBAYAR' } },
         { properties: { title: 'AKAUN_AMIL' } },
       ],
@@ -131,7 +132,7 @@ export async function createAmilSpreadsheet(
         valueInputOption: 'USER_ENTERED',
         data: [
           {
-            range: `${escapeSheetTitle('KOMISYEN_AMIL')}!A1:K1`,
+            range: `${escapeSheetTitle(DEFAULT_COMMISSION_TAB)}!A1:K1`,
             values: [COMMISSION_HEADERS],
           },
           {
@@ -217,6 +218,267 @@ function findColIndex(
   return fallback;
 }
 
+function colIndexToLetter(zeroBasedIndex: number): string {
+  let n = zeroBasedIndex + 1;
+  let col = '';
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    col = String.fromCharCode(65 + rem) + col;
+    n = Math.floor((n - 1) / 26);
+  }
+  return col || 'A';
+}
+
+interface CommissionColMap {
+  timestamp: number;
+  picName: number;
+  category: number;
+  location: number;
+  amount: number;
+  baseCommission: number;
+  receiptCount: number;
+  receiptFee: number;
+  isAdditionalData: number;
+  totalCommission: number;
+  notes: number;
+}
+
+/**
+ * Collision-free, header-aware column mapper for "Rekod Komisyen".
+ * Handles legacy 9-column sheets, standard 11-column sheets, and custom column orders
+ * without ever mapping two fields to the same column index.
+ */
+function resolveCommissionColumnMap(headers: string[]): CommissionColMap {
+  const normalized = headers.map((h) => normalizeHeader(String(h || '')));
+  const used = new Set<number>();
+
+  const claim = (candidates: string[]): number => {
+    for (const cand of candidates) {
+      const idx = normalized.findIndex((h, i) => !used.has(i) && h === cand);
+      if (idx !== -1) {
+        used.add(idx);
+        return idx;
+      }
+    }
+    for (const cand of candidates) {
+      const idx = normalized.findIndex((h, i) => !used.has(i) && h.includes(cand));
+      if (idx !== -1) {
+        used.add(idx);
+        return idx;
+      }
+    }
+    return -1;
+  };
+
+  // Claim most specific headers first to eliminate ambiguity (e.g. "Jumlah Komisyen" vs "Komisyen Asas")
+  let totalCommission = claim([
+    'jumlahkomisyenrm',
+    'jumlahkomisyen',
+    'jumlahkomisenrm',
+    'jumlahkomisen',
+    'totalcommission',
+    'totalkomisyen',
+    'jumkomisyen',
+  ]);
+  const baseCommission = claim([
+    'komisyenasasrm',
+    'komisyenasas',
+    'komisenasas',
+    'basecommission',
+    'asas',
+  ]);
+  const receiptCount = claim([
+    'bilanganresit',
+    'bilresit',
+    'receiptcount',
+    'jumlahresit',
+    'kuantitiresit',
+  ]);
+  const receiptFee = claim([
+    'upahresitrm',
+    'upahresit',
+    'receiptfee',
+    'feeresit',
+    'upah',
+  ]);
+  const isAdditionalData = claim([
+    'datatambahan',
+    'additionaldata',
+    'additional',
+    'tambahan',
+  ]);
+  const category = claim([
+    'kategorisumbangan',
+    'kategori',
+    'category',
+    'kadar',
+    'jenis',
+  ]);
+  let amount = claim([
+    'jumlahkutipanrm',
+    'jumlahkutipan',
+    'kutipanrm',
+    'kutipan',
+    'amount',
+    'jumlahsumbangan',
+    'jumlahrm',
+  ]);
+  const timestamp = claim([
+    'tarikhmasa',
+    'tarikh',
+    'timestamp',
+    'masa',
+    'date',
+    'waktu',
+  ]);
+  const picName = claim([
+    'namapegawaiamil',
+    'namapegawai',
+    'pegawai',
+    'amil',
+    'pic',
+    'nama',
+    'name',
+  ]);
+  const location = claim([
+    'lokasipembayaran',
+    'lokasi',
+    'location',
+    'kaunter',
+  ]);
+  const notes = claim(['catatan', 'notes', 'nota', 'remark']);
+
+  // Safe secondary fallbacks on remaining unused columns only
+  if (totalCommission === -1) {
+    totalCommission = claim(['komisyen', 'komisen', 'commission']);
+  }
+  if (amount === -1) {
+    amount = claim(['jumlah', 'amaun']);
+  }
+
+  return {
+    timestamp,
+    picName,
+    category,
+    location,
+    amount,
+    baseCommission,
+    receiptCount,
+    receiptFee,
+    isAdditionalData,
+    totalCommission,
+    notes,
+  };
+}
+
+function getCell(row: string[], idx: number): string {
+  if (idx < 0 || idx >= row.length) return '';
+  return String(row[idx] ?? '');
+}
+
+async function fetchAndEnsureCommissionHeaders(
+  spreadsheetId: string,
+  tabName: string,
+  accessToken: string
+): Promise<string[]> {
+  const range = encodeURIComponent(`${escapeSheetTitle(tabName)}!A1:Z1`);
+  const data = await sheetsFetch(
+    `${SHEETS_API_BASE}/${encodeURIComponent(spreadsheetId)}/values/${range}`,
+    accessToken
+  );
+  const existing: string[] = (data.values?.[0] || []).map((v: unknown) =>
+    String(v ?? '').trim()
+  );
+
+  // If the tab has no header row yet, initialize with canonical headers
+  if (existing.length === 0 || existing.every((h) => !h)) {
+    const endCol = colIndexToLetter(COMMISSION_HEADERS.length - 1);
+    const writeRange = encodeURIComponent(
+      `${escapeSheetTitle(tabName)}!A1:${endCol}1`
+    );
+    await sheetsFetch(
+      `${SHEETS_API_BASE}/${encodeURIComponent(
+        spreadsheetId
+      )}/values/${writeRange}?valueInputOption=USER_ENTERED`,
+      accessToken,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ values: [COMMISSION_HEADERS] }),
+      }
+    );
+    return [...COMMISSION_HEADERS];
+  }
+
+  // Non-destructively append any missing required columns to the right of existing headers
+  // so legacy 9-column "Rekod Komisyen" tabs keep columns A:I completely untouched!
+  const colMap = resolveCommissionColumnMap(existing);
+  const missingHeaders: string[] = [];
+  if (colMap.timestamp === -1) missingHeaders.push('Tarikh & Masa');
+  if (colMap.picName === -1) missingHeaders.push('Nama Pegawai / Amil');
+  if (colMap.category === -1) missingHeaders.push('Kategori Sumbangan');
+  if (colMap.location === -1) missingHeaders.push('Lokasi Pembayaran');
+  if (colMap.amount === -1) missingHeaders.push('Jumlah Kutipan (RM)');
+  if (colMap.baseCommission === -1) missingHeaders.push('Komisyen Asas (RM)');
+  if (colMap.receiptCount === -1) missingHeaders.push('Bilangan Resit');
+  if (colMap.receiptFee === -1) missingHeaders.push('Upah Resit (RM)');
+  if (colMap.isAdditionalData === -1) missingHeaders.push('Data Tambahan');
+  if (colMap.totalCommission === -1) missingHeaders.push('Jumlah Komisyen (RM)');
+  if (colMap.notes === -1) missingHeaders.push('Catatan');
+
+  if (missingHeaders.length > 0) {
+    const startCol = colIndexToLetter(existing.length);
+    const endCol = colIndexToLetter(existing.length + missingHeaders.length - 1);
+    const appendHeaderRange = encodeURIComponent(
+      `${escapeSheetTitle(tabName)}!${startCol}1:${endCol}1`
+    );
+    await sheetsFetch(
+      `${SHEETS_API_BASE}/${encodeURIComponent(
+        spreadsheetId
+      )}/values/${appendHeaderRange}?valueInputOption=USER_ENTERED`,
+      accessToken,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ values: [missingHeaders] }),
+      }
+    );
+    return [...existing, ...missingHeaders];
+  }
+
+  return existing;
+}
+
+function buildCommissionRowForHeaders(
+  record: Omit<CommissionRecord, 'rowIndex'>,
+  headers: string[],
+  existingRow: string[] = []
+): (string | number)[] {
+  const colMap = resolveCommissionColumnMap(headers);
+  const width = Math.max(headers.length, existingRow.length);
+  const row: (string | number)[] = Array.from({ length: width }, (_, i) =>
+    existingRow[i] !== undefined ? existingRow[i] : ''
+  );
+
+  const setIfValid = (idx: number, val: string | number) => {
+    if (idx >= 0 && idx < row.length) {
+      row[idx] = val;
+    }
+  };
+
+  setIfValid(colMap.timestamp, record.timestamp);
+  setIfValid(colMap.picName, record.picName);
+  setIfValid(colMap.category, record.category);
+  setIfValid(colMap.location, record.location);
+  setIfValid(colMap.amount, Number(record.amount.toFixed(2)));
+  setIfValid(colMap.baseCommission, Number(record.baseCommission.toFixed(2)));
+  setIfValid(colMap.receiptCount, record.receiptCount);
+  setIfValid(colMap.receiptFee, Number(record.receiptFee.toFixed(2)));
+  setIfValid(colMap.isAdditionalData, record.isAdditionalData ? 'Ya' : 'Tidak');
+  setIfValid(colMap.totalCommission, Number(record.totalCommission.toFixed(2)));
+  setIfValid(colMap.notes, record.notes);
+
+  return row;
+}
+
 export async function fetchCommissionRecords(
   spreadsheetId: string,
   tabName: string,
@@ -235,45 +497,48 @@ export async function fetchCommissionRecords(
   }
 
   const headers = values[0];
-  const idxTimestamp = findColIndex(headers, ['tarikh', 'timestamp', 'masa', 'date'], 0);
-  const idxPic = findColIndex(headers, ['pegawai', 'amil', 'pic', 'name', 'nama'], 1);
-  const idxCat = findColIndex(headers, ['kategori', 'category', 'kadar'], 2);
-  const idxLoc = findColIndex(headers, ['lokasi', 'location', 'kaunter'], 3);
-  const idxAmt = findColIndex(headers, ['kutipan', 'amount', 'jumlahkutipan'], 4);
-  const idxBase = findColIndex(headers, ['komisyenasas', 'basecommission', 'asas'], 5);
-  const idxRCount = findColIndex(headers, ['bilanganresit', 'receiptcount', 'bilresit'], 6);
-  const idxRFee = findColIndex(headers, ['upahresit', 'receiptfee', 'upah'], 7);
-  const idxExtra = findColIndex(headers, ['datatambahan', 'additional'], 8);
-  const idxTotal = findColIndex(headers, ['jumlahkomisyen', 'totalcommission', 'komisyen'], 9);
-  const idxNotes = findColIndex(headers, ['catatan', 'notes', 'nota'], 10);
+  const colMap = resolveCommissionColumnMap(headers);
 
   const records: CommissionRecord[] = [];
   for (let i = 1; i < values.length; i++) {
     const row = values[i];
     if (!row || row.every((cell) => !String(cell || '').trim())) continue;
 
-    const amount = parseNumber(row[idxAmt]);
-    const baseCommission = parseNumber(row[idxBase]);
-    const receiptFee = parseNumber(row[idxRFee]);
+    const amount = parseNumber(getCell(row, colMap.amount));
+    const baseCommission = parseNumber(getCell(row, colMap.baseCommission));
+    const receiptFee = parseNumber(getCell(row, colMap.receiptFee));
+    const rawTotalStr = getCell(row, colMap.totalCommission).trim();
     const totalCommission =
-      row[idxTotal] !== undefined && String(row[idxTotal]).trim() !== ''
-        ? parseNumber(row[idxTotal])
-        : baseCommission + receiptFee;
-    const extraRaw = String(row[idxExtra] || '').toLowerCase();
+      rawTotalStr !== ''
+        ? parseNumber(rawTotalStr)
+        : Number((baseCommission + receiptFee).toFixed(2));
+
+    const extraRaw = getCell(row, colMap.isAdditionalData).trim().toLowerCase();
+    const isAdditionalData =
+      extraRaw === 'ya' || extraRaw === 'true' || extraRaw === '1';
+
+    let receiptCount =
+      colMap.receiptCount >= 0
+        ? Math.round(parseNumber(getCell(row, colMap.receiptCount)))
+        : 0;
+    // Legacy rows before "Bilangan Resit" column existed: infer count cleanly if receiptFee > 0
+    if (receiptCount === 0 && receiptFee > 0 && colMap.receiptCount === -1) {
+      receiptCount = Math.round(receiptFee / (isAdditionalData ? 1.5 : 0.5));
+    }
 
     records.push({
       rowIndex: i + 1,
-      timestamp: String(row[idxTimestamp] || ''),
-      picName: String(row[idxPic] || ''),
-      category: String(row[idxCat] || ''),
-      location: String(row[idxLoc] || ''),
+      timestamp: getCell(row, colMap.timestamp),
+      picName: getCell(row, colMap.picName),
+      category: getCell(row, colMap.category),
+      location: getCell(row, colMap.location),
       amount,
       baseCommission,
-      receiptCount: Math.round(parseNumber(row[idxRCount])),
+      receiptCount,
       receiptFee,
-      isAdditionalData: extraRaw === 'ya' || extraRaw === 'true' || extraRaw === '1',
+      isAdditionalData,
       totalCommission,
-      notes: String(row[idxNotes] || ''),
+      notes: getCell(row, colMap.notes),
     });
   }
 
@@ -393,24 +658,6 @@ export async function fetchAmilAccounts(
   return accounts;
 }
 
-function commissionToRow(
-  record: Omit<CommissionRecord, 'rowIndex'>
-): (string | number)[] {
-  return [
-    record.timestamp,
-    record.picName,
-    record.category,
-    record.location,
-    Number(record.amount.toFixed(2)),
-    Number(record.baseCommission.toFixed(2)),
-    record.receiptCount,
-    Number(record.receiptFee.toFixed(2)),
-    record.isAdditionalData ? 'Ya' : 'Tidak',
-    Number(record.totalCommission.toFixed(2)),
-    record.notes,
-  ];
-}
-
 function payerToRow(
   record: Omit<PayerReceiptRecord, 'rowIndex'>
 ): (string | number)[] {
@@ -449,7 +696,14 @@ export async function appendCommissionRecord(
   record: Omit<CommissionRecord, 'rowIndex'>,
   accessToken: string
 ): Promise<void> {
-  const range = encodeURIComponent(`${escapeSheetTitle(tabName)}!A:K`);
+  const headers = await fetchAndEnsureCommissionHeaders(
+    spreadsheetId,
+    tabName,
+    accessToken
+  );
+  const rowValues = buildCommissionRowForHeaders(record, headers);
+  const endCol = colIndexToLetter(Math.max(0, rowValues.length - 1));
+  const range = encodeURIComponent(`${escapeSheetTitle(tabName)}!A:${endCol}`);
   await sheetsFetch(
     `${SHEETS_API_BASE}/${encodeURIComponent(
       spreadsheetId
@@ -458,7 +712,7 @@ export async function appendCommissionRecord(
     {
       method: 'POST',
       body: JSON.stringify({
-        values: [commissionToRow(record)],
+        values: [rowValues],
       }),
     }
   );
@@ -470,8 +724,24 @@ export async function updateCommissionRecord(
   record: CommissionRecord,
   accessToken: string
 ): Promise<void> {
+  const headers = await fetchAndEnsureCommissionHeaders(
+    spreadsheetId,
+    tabName,
+    accessToken
+  );
+  // Read existing row first so any extra custom columns outside mapped fields remain intact
+  const readRange = encodeURIComponent(
+    `${escapeSheetTitle(tabName)}!A${record.rowIndex}:Z${record.rowIndex}`
+  );
+  const existingData = await sheetsFetch(
+    `${SHEETS_API_BASE}/${encodeURIComponent(spreadsheetId)}/values/${readRange}`,
+    accessToken
+  );
+  const existingRow: string[] = existingData.values?.[0] || [];
+  const rowValues = buildCommissionRowForHeaders(record, headers, existingRow);
+  const endCol = colIndexToLetter(Math.max(0, rowValues.length - 1));
   const range = encodeURIComponent(
-    `${escapeSheetTitle(tabName)}!A${record.rowIndex}:K${record.rowIndex}`
+    `${escapeSheetTitle(tabName)}!A${record.rowIndex}:${endCol}${record.rowIndex}`
   );
   await sheetsFetch(
     `${SHEETS_API_BASE}/${encodeURIComponent(
@@ -481,7 +751,7 @@ export async function updateCommissionRecord(
     {
       method: 'PUT',
       body: JSON.stringify({
-        values: [commissionToRow(record)],
+        values: [rowValues],
       }),
     }
   );

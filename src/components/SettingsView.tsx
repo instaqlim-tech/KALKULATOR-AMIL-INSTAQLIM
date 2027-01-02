@@ -14,6 +14,7 @@ import { useState } from 'react';
 import {
   AMIL_ACCOUNT_HEADERS,
   COMMISSION_HEADERS,
+  DEFAULT_COMMISSION_TAB,
   PAYER_HEADERS,
 } from '../constants';
 import { APPS_SCRIPT_BRIDGE_CODE } from '../services/amilBridge';
@@ -124,7 +125,7 @@ export function SettingsView({
       let nextAmil = amilTab;
 
       if (nextComm === '__CREATE_COMM__') {
-        nextComm = 'KOMISYEN_AMIL';
+        nextComm = DEFAULT_COMMISSION_TAB;
         currentTabs = await ensureTabExists(
           id,
           nextComm,
@@ -194,14 +195,14 @@ export function SettingsView({
       setSheetInput(created.spreadsheetId);
       setSheetTitle(created.title);
       setAvailableTabs(created.tabs);
-      setCommissionTab('KOMISYEN_AMIL');
+      setCommissionTab(DEFAULT_COMMISSION_TAB);
       setPayerTab('DATA_PEMBAYAR');
       setAmilTab('AKAUN_AMIL');
       onSaveConfig(
         {
           spreadsheetId: created.spreadsheetId,
           spreadsheetTitle: created.title,
-          commissionTabName: 'KOMISYEN_AMIL',
+          commissionTabName: DEFAULT_COMMISSION_TAB,
           payerTabName: 'DATA_PEMBAYAR',
           amilTabName: 'AKAUN_AMIL',
           appsScriptUrl: appsScriptUrl.trim(),
@@ -314,7 +315,7 @@ export function SettingsView({
                 </option>
               ))}
               <option value="__CREATE_COMM__">
-                + Cipta tab KOMISYEN_AMIL
+                + Cipta tab {DEFAULT_COMMISSION_TAB}
               </option>
             </select>
           </div>
@@ -433,7 +434,7 @@ export function SettingsView({
             <Code2 className="mt-0.5 h-5 w-5 text-emerald-700 shrink-0" />
             <div>
               <h3 className="text-sm font-semibold text-slate-900">
-                Skrip Jambatan Akses Amil Merentas Peranti (Code.gs v2.0)
+                Skrip Jambatan Akses Amil Merentas Peranti (Code.gs v2.1)
               </h3>
               <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
                 Tampal kod ini ke <strong>Extensions → Apps Script</strong> pada

@@ -380,7 +380,16 @@ export function CalculatorView({
                 id="calc-category"
                 required
                 value={categoryId}
-                onChange={(e) => setCategoryId(e.target.value)}
+                onChange={(e) => {
+                  const nextCat = e.target.value;
+                  setCategoryId(nextCat);
+                  if (nextCat === '0') {
+                    setIsReceiptProcessor(true);
+                    if (!receiptCountStr || receiptCountStr === '0') {
+                      setReceiptCountStr('1');
+                    }
+                  }
+                }}
                 className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/15"
               >
                 <option value="" disabled>
@@ -487,7 +496,13 @@ export function CalculatorView({
                 <input
                   type="checkbox"
                   checked={isReceiptProcessor}
-                  onChange={(e) => setIsReceiptProcessor(e.target.checked)}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setIsReceiptProcessor(checked);
+                    if (checked && (!receiptCountStr || receiptCountStr === '0')) {
+                      setReceiptCountStr('1');
+                    }
+                  }}
                   className="h-4 w-4 rounded border-slate-300 accent-emerald-700"
                 />
                 Pemproses Resit? (Upah RM 0.50 / resit)

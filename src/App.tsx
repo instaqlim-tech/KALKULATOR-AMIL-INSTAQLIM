@@ -34,6 +34,7 @@ import {
   AMIL_ACCOUNT_HEADERS,
   AMIL_RECENT_LIMIT,
   DEFAULT_APPS_SCRIPT_URL,
+  DEFAULT_COMMISSION_TAB,
   LEGACY_APPS_SCRIPT_URL,
   ORG_NAME,
   PORTAL_ZAKAT_URL,
@@ -98,7 +99,7 @@ function loadSavedConfig(): SpreadsheetConfig | null {
       const migrated: SpreadsheetConfig = {
         spreadsheetId: parsed.spreadsheetId,
         spreadsheetTitle: parsed.spreadsheetTitle || 'Server Rekod Amil',
-        commissionTabName: parsed.commissionTabName || 'KOMISYEN_AMIL',
+        commissionTabName: parsed.commissionTabName || DEFAULT_COMMISSION_TAB,
         payerTabName: parsed.payerTabName || 'DATA_PEMBAYAR',
         amilTabName: parsed.amilTabName || 'AKAUN_AMIL',
         appsScriptUrl:
@@ -315,8 +316,35 @@ export default function App() {
         }
         setTabs(currentTabs);
 
+        // Unify onto "Rekod Komisyen" when available instead of legacy "KOMISYEN_AMIL"
+        let resolvedCommissionTab = activeConfig.commissionTabName;
+        const rekodKomisyenTab = currentTabs.find(
+          (t) =>
+            t.title.trim().toLowerCase() ===
+            DEFAULT_COMMISSION_TAB.toLowerCase()
+        );
+        if (
+          rekodKomisyenTab &&
+          resolvedCommissionTab.trim().toLowerCase() === 'komisyen_amil'
+        ) {
+          resolvedCommissionTab = rekodKomisyenTab.title;
+          const updatedConfig: SpreadsheetConfig = {
+            ...activeConfig,
+            commissionTabName: resolvedCommissionTab,
+          };
+          setConfig(updatedConfig);
+          try {
+            localStorage.setItem(
+              STORAGE_KEY_CONFIG,
+              JSON.stringify(updatedConfig)
+            );
+          } catch {
+            // ignore storage error
+          }
+        }
+
         const commExists = currentTabs.some(
-          (t) => t.title === activeConfig.commissionTabName
+          (t) => t.title === resolvedCommissionTab
         );
         const payerExists = currentTabs.some(
           (t) => t.title === activeConfig.payerTabName
@@ -327,7 +355,7 @@ export default function App() {
           commExists
             ? fetchCommissionRecords(
                 activeConfig.spreadsheetId,
-                activeConfig.commissionTabName,
+                resolvedCommissionTab,
                 accessToken
               )
             : Promise.resolve({ records: [], rawHeaders: [] }),

@@ -13,6 +13,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import {
   AMIL_RECENT_LIMIT,
+  DEFAULT_COMMISSION_TAB,
   OFFICERS,
   PAYMENT_LOCATIONS,
   RECEIPT_STATUSES,
@@ -329,14 +330,16 @@ export function AdminDashboardView({
     e.preventDefault();
     if (!editingCommission || !onRequestUpdateCommission) return;
     const ratePerReceipt = editingCommission.isAdditionalData ? 1.5 : 0.5;
-    const receiptFee =
-      editingCommission.receiptCount > 0
-        ? editingCommission.receiptCount * ratePerReceipt
-        : editingCommission.receiptFee;
+    const receiptFee = Number(
+      (Math.max(0, editingCommission.receiptCount) * ratePerReceipt).toFixed(2)
+    );
+    const totalCommission = Number(
+      (editingCommission.baseCommission + receiptFee).toFixed(2)
+    );
     const updated: CommissionRecord = {
       ...editingCommission,
       receiptFee,
-      totalCommission: editingCommission.baseCommission + receiptFee,
+      totalCommission,
     };
     setEditingCommission(null);
     onRequestUpdateCommission(updated);
@@ -745,6 +748,8 @@ export function AdminDashboardView({
                       <td className="px-4 py-3 text-right font-mono text-xs text-slate-600 tabular-nums whitespace-nowrap">
                         {r.receiptCount > 0
                           ? `${r.receiptCount} (${formatRM(r.receiptFee)})`
+                          : r.receiptFee > 0
+                          ? formatRM(r.receiptFee)
                           : '-'}
                       </td>
                       <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-emerald-700 tabular-nums whitespace-nowrap">
@@ -927,8 +932,8 @@ export function AdminDashboardView({
                   Kemaskini Rekod Komisyen (Baris #{editingCommission.rowIndex})
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Perubahan akan ditulis terus ke tab{' '}
-                  {config?.commissionTabName || 'KOMISYEN_AMIL'}
+                  Perubahan akan ditulis terus ke jadual{' '}
+                  {config?.commissionTabName || DEFAULT_COMMISSION_TAB}
                 </p>
               </div>
               <button

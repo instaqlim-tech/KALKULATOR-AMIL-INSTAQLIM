@@ -119,6 +119,8 @@ export const CONTRIBUTION_CATEGORIES: RateDefinition[] = [
   },
 ];
 
+export const DEFAULT_COMMISSION_TAB = 'Rekod Komisyen';
+
 export const COMMISSION_HEADERS = [
   'Tarikh & Masa',
   'Nama Pegawai / Amil',

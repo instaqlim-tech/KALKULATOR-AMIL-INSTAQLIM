@@ -10,6 +10,7 @@ import {
   AMIL_ACCOUNT_HEADERS,
   COMMISSION_HEADERS,
   DEFAULT_APPS_SCRIPT_URL,
+  DEFAULT_COMMISSION_TAB,
   PAYER_HEADERS,
 } from '../constants';
 import {
@@ -66,7 +67,12 @@ export function SheetSetupGate({
       setTabs(meta.tabs);
 
       const commMatch =
-        meta.tabs.find((t) => /komisyen|amil|rekod|kutipan/i.test(t.title))?.title ||
+        meta.tabs.find(
+          (t) =>
+            t.title.trim().toLowerCase() ===
+            DEFAULT_COMMISSION_TAB.toLowerCase()
+        )?.title ||
+        meta.tabs.find((t) => /komisyen|rekod|kutipan/i.test(t.title))?.title ||
         meta.tabs[0]?.title ||
         '';
       const payerMatch =
@@ -111,7 +117,7 @@ export function SheetSetupGate({
       let resolvedAmil = amilTab;
 
       if (resolvedComm === '__CREATE_COMM__') {
-        resolvedComm = 'KOMISYEN_AMIL';
+        resolvedComm = DEFAULT_COMMISSION_TAB;
         currentTabs = await ensureTabExists(
           inspectedId,
           resolvedComm,
@@ -180,13 +186,13 @@ export function SheetSetupGate({
       onNotify(
         'success',
         'Server baharu berjaya dicipta',
-        'Jadual KOMISYEN_AMIL, DATA_PEMBAYAR dan AKAUN_AMIL telah disediakan.'
+        `Jadual ${DEFAULT_COMMISSION_TAB}, DATA_PEMBAYAR dan AKAUN_AMIL telah disediakan.`
       );
       onConfigured(
         {
           spreadsheetId: created.spreadsheetId,
           spreadsheetTitle: created.title,
-          commissionTabName: 'KOMISYEN_AMIL',
+          commissionTabName: DEFAULT_COMMISSION_TAB,
           payerTabName: 'DATA_PEMBAYAR',
           amilTabName: 'AKAUN_AMIL',
           appsScriptUrl: initialConfig?.appsScriptUrl || DEFAULT_APPS_SCRIPT_URL,
@@ -299,7 +305,7 @@ export function SheetSetupGate({
                       </option>
                     ))}
                     <option value="__CREATE_COMM__">
-                      + Cipta tab baharu (KOMISYEN_AMIL)
+                      + Cipta jadual baharu ({DEFAULT_COMMISSION_TAB})
                     </option>
                   </select>
                 </div>
@@ -383,7 +389,7 @@ export function SheetSetupGate({
             <div className="mt-4 space-y-2 border-y border-slate-100 py-3.5 text-xs text-slate-700">
               <div className="flex items-center justify-between">
                 <span className="font-mono font-medium text-slate-900">
-                  KOMISYEN_AMIL
+                  {DEFAULT_COMMISSION_TAB}
                 </span>
                 <span className="text-slate-500">11 lajur kutipan &amp; komisyen</span>
               </div>
