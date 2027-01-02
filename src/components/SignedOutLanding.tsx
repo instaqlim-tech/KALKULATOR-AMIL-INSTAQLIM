@@ -184,7 +184,7 @@ export function SignedOutLanding({
 
           {/* Right Auth Card */}
           <div className="flex flex-col justify-center lg:col-span-5">
-            <div className="rounded-xl border border-slate-200 bg-white p-6 sm:p-7">
+            <div className="rounded-xl border border-slate-200 bg-[#d7d1d1] p-6 sm:p-7">
               {/* Role Segmented Switcher */}
               <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1">
                 <button
